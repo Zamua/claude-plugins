@@ -1,0 +1,71 @@
+# herdr-tree-layout
+
+A [Herdr app](https://herdr.dev) layout for running a tree of Claude Code sessions:
+
+1. **Main**, the root: a chief of staff that manages projects. You talk to it.
+2. **Project coordinators**, one per project: report status to Main and manage workers.
+3. **Workers**: implement features, fix bugs, investigate. They do the long-running work.
+
+Sessions message each other with Claude Code's own SendMessage, and only along the tree: Main and its
+coordinators, a coordinator and its workers. A hook blocks any message that skips a level.
+
+The window is a rail of buttons (Agents, for now), the menu for the selected button (the tree), the
+chat with the selected agent, and an inbox of the asks Main and the coordinators raised for you.
+Clicking an ask opens it: pick an option or write an answer, and it is typed into the asking
+session's chat.
+
+## Install
+
+```sh
+./install.sh                                        # again after every pull
+herdr-app do layout.switch '{"name":"herdr-tree"}'  # show it
+```
+
+It hard-links the mod into `~/.config/herdr-app/mods/herdr-tree/`, the layout into
+`~/.config/herdr-app/layouts/`, and writes `~/.local/bin/herdr-tree`. `./install.sh --remove`
+takes it out. Needs `bun`.
+
+Press **Start main** at the top of the tree, or run `herdr-tree start root`.
+
+## Models and permissions
+
+Each role's model, effort and permission mode, overridable in `~/.config/herdr-tree/config.json`:
+
+| Role | Default |
+|---|---|
+| root | `claude-opus-5-5`, medium effort, `bypassPermissions` |
+| project | `claude-opus-5-5`, medium effort, `bypassPermissions` |
+| worker | `claude-sonnet-5-5`, medium effort, `bypassPermissions` |
+
+```json
+{ "models": { "worker": { "model": "claude-haiku-5-5", "effort": "low", "permissionMode": "auto" } } }
+```
+
+## The `herdr-tree` command
+
+Sessions use it themselves; their role prompts (`roles/`) say how.
+
+```
+herdr-tree start root [main]                         the person starts Main
+herdr-tree start project <name> --cwd <dir> --brief  Main starts a coordinator
+herdr-tree start worker <name> --cwd <dir> --brief   a coordinator starts a worker
+herdr-tree resume <name>                             reopen a closed session with its conversation
+herdr-tree ls                                        the live tree
+herdr-tree ask <title> --option ... --recommend <n>  raise an ask (Main and coordinators)
+herdr-tree asks | answer <id> <text> | close <id>    the inbox
+```
+
+Each session is a herdr-core terminal labelled `tree.role`, `tree.name`, `tree.project` and
+`tree.parent`, in a Herdr space per project and a tab per session. Asks and launch records live in
+`~/.local/state/herdr-tree/`.
+
+## Layout
+
+```
+bin/herdr-tree.ts   the command
+lib/                launch planning, asks, the messaging guard (tested)
+roles/              the system prompt appended for each role
+mod/                the Herdr mod: rail, tree, inbox and ask dialog, by the `part` prop
+layout/             the Herdr layout and its preview
+tests/              bun test
+```

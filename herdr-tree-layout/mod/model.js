@@ -1,35 +1,72 @@
 // Pure helpers for the herdr-tree mod: no "herdr" import, so the tests run them under bun.
 
 export const RANK = { blocked: 4, working: 3, done: 2, idle: 1 };
+const ROLES = ["root", "project", "worker"];
 
 export function statusOf(t) {
-  return "idle";
+  if (t?.status === "error") return "blocked";
+  return RANK[t?.status] ? t.status : "idle";
 }
 
 export function rollup(list) {
-  return "idle";
+  return list.reduce((top, s) => (RANK[statusOf(s)] > RANK[top] ? statusOf(s) : top), "idle");
 }
+
+const byName = (a, b) => a.name.localeCompare(b.name);
 
 // The tree from herdr's terminals(): { root, projects: [{ name, lead, workers, status }], sessions }
 export function buildTree(terminals) {
-  return { root: null, projects: [], sessions: [] };
+  const sessions = terminals
+    .filter((t) => t?.state === "live" && ROLES.includes(t.labels?.["tree.role"]))
+    .map((t) => ({
+      address: t.address,
+      name: t.labels["tree.name"] ?? t.name ?? t.address,
+      role: t.labels["tree.role"],
+      project: t.labels["tree.project"] ?? "",
+      parent: t.labels["tree.parent"] ?? "",
+      status: statusOf(t),
+      created: t.created_ms ?? 0,
+    }));
+  const newestFirst = (a, b) => b.created - a.created;
+  const root = sessions.filter((s) => s.role === "root").sort(newestFirst)[0] ?? null;
+  const names = new Set(sessions.filter((s) => s.role !== "root").map((s) => s.project));
+  const projects = [...names].map((name) => {
+    const lead = sessions.filter((s) => s.role === "project" && s.project === name).sort(newestFirst)[0] ?? null;
+    const workers = sessions.filter((s) => s.role === "worker" && s.project === name).sort(byName);
+    return { name, lead, workers, status: rollup([lead, ...workers].filter(Boolean)) };
+  }).sort(byName);
+  return { root, projects, sessions };
 }
 
 export function findNode(node, id) {
+  if (!node || typeof node !== "object") return null;
+  if (node.id === id) return node;
+  for (const child of node.children ?? []) {
+    const hit = findNode(child, id);
+    if (hit) return hit;
+  }
   return null;
 }
 
 // The commands a rail button runs: show its menu on it, or fold the menu when it already shows it
 export function railClick(layout, menu, child) {
-  return [];
+  const node = findNode(layout, menu);
+  const active = node?.active ?? node?.children?.[0]?.id;
+  const select = { name: "layout.select", args: { stack: menu, child } };
+  if (node?.hidden) return [select, { name: "layout.show", args: { id: menu } }];
+  if (active === child) return [{ name: "layout.hide", args: { id: menu } }];
+  return [select];
 }
 
 // Open asks, oldest first, skipping anything that is not an ask
 export function openAsks(list) {
-  return [];
+  return list
+    .filter((a) => a && typeof a === "object" && a.id && a.status === "open")
+    .sort((a, b) => (Date.parse(a.created) || 0) - (Date.parse(b.created) || 0));
 }
 
 // Agents outside the tree, so they stay reachable from the sidebar
 export function otherAgents(agents, tree) {
-  return [];
+  const inTree = new Set(tree.sessions.map((s) => s.address));
+  return agents.filter((a) => !inTree.has(a.address));
 }

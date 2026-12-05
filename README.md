@@ -21,6 +21,10 @@ Plugins by other people that are worth keeping. Each is either a copy under `plu
 - **[clean-copy](plugins/clean-copy/)**: cut interface copy that shouldn't exist, adapted from a skill by Rachel ([@chaotictransfem](https://x.com/chaotictransfem)).
 - **[modern-web-guidance](https://github.com/GoogleChrome/modern-web-guidance)**: current web platform best practices for HTML, CSS and client-side JavaScript, by Google Chrome (pinned reference).
 
+## Herdr
+
+- **[herdr-tree-layout](herdr-tree-layout/)**: a Herdr layout for a tree of Claude sessions (Main, project coordinators, workers), with an agents rail, the tree, the chat and an inbox of asks.
+
 ## License
 
 MIT: see [LICENSE](LICENSE).

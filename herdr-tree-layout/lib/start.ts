@@ -127,7 +127,7 @@ export function plan(req: StartRequest, ctx: StartContext): Plan {
   const prompt = renderRole(ctx.prompts[role], { name, role, project, parent, cli: ctx.cli });
   const settings = { hooks: { PreToolUse: [{ matcher: "SendMessage", hooks: [{ type: "command", command: `${quote(ctx.cli)} guard` }] }] } };
   const claude = [
-    "claude", "--name", name, "--model", model.model, "--effort", model.effort,
+    "claude", "--name", name, "--model", model.model, "--effort", model.effort, "--permission-mode", model.permissionMode,
     ...(record ? ["--resume", sid] : ["--session-id", sid]),
     "--append-system-prompt", prompt,
     "--settings", JSON.stringify(settings),

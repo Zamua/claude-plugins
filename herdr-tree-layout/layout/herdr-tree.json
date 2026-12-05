@@ -1,0 +1,98 @@
+{
+  "id": "root",
+  "type": "row",
+  "title": "Agent tree",
+  "preview": "layouts/herdr-tree.svg",
+  "background": "canvas",
+  "divider": {
+    "width": 1,
+    "color": "border"
+  },
+  "children": [
+    {
+      "id": "rail",
+      "type": "block",
+      "size": {
+        "px": 48
+      },
+      "min": 48,
+      "max": 48,
+      "background": "chrome",
+      "content": {
+        "mod": "herdr-tree",
+        "props": {
+          "part": "rail"
+        }
+      }
+    },
+    {
+      "id": "menu",
+      "type": "stack",
+      "active": "agents",
+      "size": {
+        "px": 260
+      },
+      "min": 200,
+      "max": 480,
+      "background": "chrome",
+      "children": [
+        {
+          "id": "agents",
+          "type": "block",
+          "content": {
+            "mod": "herdr-tree",
+            "props": {
+              "part": "agents"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "chat",
+      "type": "block",
+      "padding": 8,
+      "content": {
+        "tab": "active",
+        "pane": {
+          "gap": 8,
+          "radius": 10,
+          "background": "background",
+          "lone": true,
+          "border": {
+            "width": 1,
+            "color": "border"
+          },
+          "focus": {
+            "width": 1,
+            "color": "accent"
+          },
+          "header": {
+            "content": {
+              "mod": "pane"
+            },
+            "height": 30,
+            "position": "top",
+            "reveal": "always"
+          }
+        }
+      }
+    },
+    {
+      "id": "inbox",
+      "type": "block",
+      "size": {
+        "px": 300
+      },
+      "min": 220,
+      "max": 560,
+      "background": "chrome",
+      "content": {
+        "mod": "herdr-tree",
+        "props": {
+          "part": "inbox"
+        }
+      }
+    }
+  ]
+}
