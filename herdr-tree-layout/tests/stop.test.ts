@@ -88,6 +88,19 @@ describe("the turn", () => {
   });
 });
 
+describe("the transcript as Claude Code writes it", () => {
+  test("the reminder arrives as a meta user entry and counts as this turn's reminder", () => {
+    const t = turnOf([user("go"), said("Should I merge?"), user(`Stop hook feedback:\n[${MARKER}] raise it`, { isMeta: true }), said("No ask needed.")]);
+    expect(t.reminded).toBe(true);
+    expect(t.text).toBe("No ask needed.");
+  });
+
+  test("request copies (api-request-blob) are not a reminder", () => {
+    const blob = { type: "api-request-blob", message: { role: "user", content: [{ type: "text", text: `Stop hook feedback: [${MARKER}]` }] } };
+    expect(turnOf([user("next"), blob, said("Should I merge?")]).reminded).toBe(false);
+  });
+});
+
 describe("the stop decision", () => {
   const asking = [user("look into it"), bash("ls"), result(), said("Found two fixes. Which do you want?")];
 
