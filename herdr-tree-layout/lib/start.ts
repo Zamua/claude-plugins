@@ -117,7 +117,11 @@ function eventsLaunch(name: string, ctx: StartContext, env: { [k: string]: strin
     claude: ["--mcp-config", config, ...(ctx.pluginDirs ?? []).flatMap((d) => ["--plugin-dir", d])],
     env: {
       MCP_EVENTS_CONFIG: config, MCP_EVENTS_SERVERS: "herdr-tree",
-      MCP_EVENTS_STATE: `${ctx.stateDir}/mcp-events/${name}`, MCP_EVENTS_WAKE_GAP_S: "0",
+      MCP_EVENTS_STATE: `${ctx.stateDir}/mcp-events/${name}`,
+      // Answers wake the session at once and are never throttled. In AgentPolyfill c7c888b, 0 turns
+      // off the per-watch gap and the hourly cap (core/src/wake.ts:14-15, 39-44, 169), and the batch
+      // wait is a plain timeout of BATCH_MS (claude-code/src/helper.ts:101, 139-146)
+      MCP_EVENTS_WAKE_GAP_S: "0", MCP_EVENTS_WAKES_PER_HOUR: "0", MCP_EVENTS_BATCH_MS: "0",
     },
     prompt: WATCH,
   };
