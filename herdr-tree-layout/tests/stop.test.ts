@@ -1,5 +1,11 @@
 import { describe, expect, test } from "bun:test";
-import { asksPerson, decideStop, MARKER, raisedAsk, stopOutput, turnOf } from "../lib/stop";
+import { mkdtemp, readdir } from "fs/promises";
+import { tmpdir } from "os";
+import { join } from "path";
+import { answerAsk, createAsk, listAsks } from "../lib/asks";
+import { feed } from "../lib/events";
+import { decideStop, questionFor, raisedAsk, stopGuard, turnOf } from "../lib/stop";
+import { FALSE_POSITIVES } from "./fixtures/stop-replies";
 
 const user = (content: any, o: any = {}) => ({ type: "user", message: { role: "user", content }, ...o });
 const said = (text: string) => ({ type: "assistant", message: { role: "assistant", content: [{ type: "text", text }] } });
@@ -7,36 +13,42 @@ const used = (name: string, input: any = {}) => ({ type: "assistant", message: {
 const result = () => user([{ type: "tool_result", tool_use_id: "tu", content: "ok" }]);
 const bash = (command: string) => used("Bash", { command });
 
-const root = { role: "root" as const, parent: "" };
-const lead = { role: "project" as const, parent: "main" };
-const worker = { role: "worker" as const, parent: "rokid" };
+const root = { role: "root" };
+const lead = { role: "project" };
+const worker = { role: "worker" };
 const stop = (o: any = {}) => ({ hook_event_name: "Stop", stop_hook_active: false, ...o });
+const rokid = { name: "rokid", role: "project" as const, project: "rokid" };
 
-describe("what asks the person", () => {
+describe("the question for the person", () => {
   test.each([
-    "Should I merge it into main now?",
-    "Want me to start a coordinator for it?",
-    "Which do you prefer: the heuristic or the model call?",
-    "Done with the parser.\n\nLet me know if the tests should cover Windows paths too.",
-    "Needs your approval before I push the branch.",
-    "Your call: keep the old layout or switch.",
-    "Waiting on you to sign in to the Rokid app.",
-    "Please confirm the bucket name before I deploy.",
-    "Can you run `./install.sh` so I can check the mod?",
-  ])("%s", (text) => {
-    expect(asksPerson(text)).toBe(true);
+    ["Tests pass on the branch.\n\nShould I merge it into main now?", "Should I merge it into main now?"],
+    ["Two ways to fix it.\n\nWhich do you want: the heuristic or the model call?", "Which do you want: the heuristic or the model call?"],
+    ["Done with the parser.\n\nWant me to start a coordinator for it?", "Want me to start a coordinator for it?"],
+    ["The build is green. Do you want me to restart rokid now? It takes a minute.", "Do you want me to restart rokid now?"],
+    ["Two options.\n\nWhich should I take?\n\n1. The heuristic\n2. The model call", "Which should I take?"],
+    ["Can you run `./install.sh` so I can check the mod?", "Can you run ./install.sh so I can check the mod?"],
+  ])("%s", (text, question) => {
+    expect(questionFor(text)).toBe(question);
+  });
+
+  test.each(Object.entries(FALSE_POSITIVES))("not the replies the first guard flagged: %s", (_name, text) => {
+    expect(questionFor(text)).toBeNull();
   });
 
   test.each([
-    "Done: the guard blocks skipped levels. Tests pass.",
-    "Why did it fail? The path had a space in it. Fixed and committed.",
-    "In flight: rokid-sdk. Next: the inbox. Nothing needs you.",
-    "The prompt asks `Do you trust this folder?` and herdr shows it as blocked.",
-    "```\nShould I merge? (y/n)\n```\nThe script now asks that itself.",
-    "> Should I merge it?\n\nThe person answered yes, so it's merged.",
-    "",
-  ])("not: %s", (text) => {
-    expect(asksPerson(text)).toBe(false);
+    ["only the final paragraph counts", "Should I merge it?\n\nNever mind: the tests passed, so I merged it."],
+    ["a statement about the person's answer", "Your answer reached me in 245 ms. Let me know if the next one is slower."],
+    ["a blockquote", "rokid passed this on:\n\n> Should I merge it?"],
+    ["a quoted string", "The dialog says \"Do you trust this folder?\" and herdr marks the session blocked."],
+    ["a relayed question", "macbook-d5 asks: should I restart main now?"],
+    ["a relayed question, reported", "rokid wants to know whether you want the old layout?"],
+    ["a rhetorical question answered in place", "Why did it fail? The path had a space in it, so I quoted it."],
+    ["a rhetorical question for the reader", "What does that mean for you? Nothing changes until the restart."],
+    ["a question with no one addressed", "Is the cache stale? It is not: the hashes match."],
+    ["a question in code", "```\nShould I merge? (y/n)\n```"],
+    ["no text", ""],
+  ])("not %s", (_name, text) => {
+    expect(questionFor(text)).toBeNull();
   });
 });
 
@@ -68,7 +80,6 @@ describe("the turn", () => {
     ]);
     expect(t.tools.map((x) => x.name)).toEqual(["Bash", "Read"]);
     expect(t.text).toBe("Should I go on?");
-    expect(t.reminded).toBe(false);
   });
 
   test("the final text is what follows the last tool call", () => {
@@ -80,78 +91,104 @@ describe("the turn", () => {
     const t = turnOf([user("first"), said("a"), user([{ type: "text", text: "second" }]), user("<command>", { isMeta: true }), said("b")]);
     expect(t.text).toBe("b");
   });
-
-  test("the guard's own reminder is part of the turn, not the start of a new one", () => {
-    const t = turnOf([user("go"), bash("ls"), result(), said("Should I merge?"), user(`Stop hook feedback:\n[${MARKER}] ...`), said("No ask needed.")]);
-    expect(t.reminded).toBe(true);
-    expect(t.tools.map((x) => x.name)).toEqual(["Bash"]);
-  });
 });
 
 describe("the transcript as Claude Code writes it", () => {
-  test("the reminder arrives as a meta user entry and counts as this turn's reminder", () => {
-    const t = turnOf([user("go"), said("Should I merge?"), user(`Stop hook feedback:\n[${MARKER}] raise it`, { isMeta: true }), said("No ask needed.")]);
-    expect(t.reminded).toBe(true);
+  test("the final reply restarts after anything the session was sent", () => {
+    const t = turnOf([user("go"), said("Should I merge?"), user("Stop hook feedback:\nanother hook", { isMeta: true }), said("No ask needed.")]);
     expect(t.text).toBe("No ask needed.");
-  });
-
-  test("request copies (api-request-blob) are not a reminder", () => {
-    const blob = { type: "api-request-blob", message: { role: "user", content: [{ type: "text", text: `Stop hook feedback: [${MARKER}]` }] } };
-    expect(turnOf([user("next"), blob, said("Should I merge?")]).reminded).toBe(false);
   });
 });
 
 describe("the stop decision", () => {
-  const asking = [user("look into it"), bash("ls"), result(), said("Found two fixes. Which do you want?")];
+  const asking = [user("look into it"), bash("ls"), result(), said("Found two fixes.\n\nWhich do you want, the quick one or the full one?")];
 
-  test("main and coordinators are reminded to raise an ask", () => {
-    for (const me of [root, lead]) {
-      const d = decideStop(stop(), asking, me);
-      expect(d.block).toBe(true);
-      expect(d.block && d.reason).toContain(MARKER);
-      expect(d.block && d.reason).toContain("herdr-tree ask");
-    }
+  test("a coordinator's question becomes an ask: the question as title, the reply as detail", () => {
+    const ask = decideStop(stop(), asking, lead);
+    expect(ask?.title).toBe("Which do you want, the quick one or the full one?");
+    expect(ask?.detail).toContain("Found two fixes.");
   });
 
-  test("a turn that raised the ask stops", () => {
-    expect(decideStop(stop(), [...asking.slice(0, 3), bash("herdr-tree ask 'Which fix?'"), result(), said("Which do you want?")], root)).toEqual({ block: false });
-    expect(decideStop(stop(), [...asking.slice(0, 3), used("mcp__herdr-tree__ask"), result(), said("Which do you want?")], lead)).toEqual({ block: false });
+  test("a long reply is cut to a short excerpt that keeps its end", () => {
+    const long = `${"Background sentence. ".repeat(80)}\n\nShould I merge it?`;
+    const ask = decideStop(stop({ last_assistant_message: long }), [], lead);
+    expect(ask).not.toBeNull();
+    expect(ask?.detail?.length).toBeLessThanOrEqual(700);
+    expect(ask?.detail).toContain("Should I merge it?");
   });
 
-  test("a turn that asks nothing stops", () => {
-    expect(decideStop(stop(), [user("go"), said("Done. Tests pass.")], root)).toEqual({ block: false });
+  test("main is exempt: the person reads its chat", () => {
+    expect(decideStop(stop(), asking, root)).toBeNull();
   });
 
-  test("workers are reminded to message their parent instead", () => {
-    const d = decideStop(stop(), asking, worker);
-    expect(d.block).toBe(true);
-    expect(d.block && d.reason).toContain("rokid");
-    expect(d.block && d.reason).toContain("SendMessage");
-    expect(d.block && d.reason).not.toContain("herdr-tree ask");
+  test("workers are not guarded: their questions go to their coordinator", () => {
+    expect(decideStop(stop(), asking, worker)).toBeNull();
   });
 
-  test("a worker that messaged its parent stops", () => {
-    expect(decideStop(stop(), [...asking.slice(0, 3), used("SendMessage", { to: "rokid", message: "?" }), result(), said("Which do you want?")], worker)).toEqual({ block: false });
+  test("a turn that raised its own ask raises nothing more", () => {
+    expect(decideStop(stop(), [...asking.slice(0, 3), bash("herdr-tree ask 'Which fix?'"), result(), asking[3]], lead)).toBeNull();
+    expect(decideStop(stop(), [...asking.slice(0, 3), used("mcp__herdr-tree__ask"), result(), asking[3]], lead)).toBeNull();
   });
 
-  test("never twice: not while a stop hook is active, nor after a reminder in this turn", () => {
-    expect(decideStop(stop({ stop_hook_active: true }), asking, root)).toEqual({ block: false });
-    expect(decideStop(stop(), [...asking, user(`[${MARKER}] raise it`), said("Should I? Which do you want?")], root)).toEqual({ block: false });
+  test("a turn that asks nothing raises nothing", () => {
+    expect(decideStop(stop(), [user("go"), said(FALSE_POSITIVES.coordinatorReport)], lead)).toBeNull();
   });
 
   test("the hook's last_assistant_message wins over a transcript that lags", () => {
-    const d = decideStop(stop({ last_assistant_message: "Should I push it?" }), [user("go"), said("Working on it.")], root);
-    expect(d.block).toBe(true);
+    expect(decideStop(stop({ last_assistant_message: "Should I push it?" }), [user("go"), said("Working on it.")], lead)?.title).toBe("Should I push it?");
   });
 
-  test("outside the tree nothing is guarded", () => {
-    expect(decideStop(stop(), asking, {})).toEqual({ block: false });
+  test("outside the tree nothing is raised", () => {
+    expect(decideStop(stop(), asking, {})).toBeNull();
   });
 });
 
-describe("hook output", () => {
-  test("a stop prints nothing; a block prints the decision and reason", () => {
-    expect(stopOutput({ block: false })).toBe("");
-    expect(JSON.parse(stopOutput({ block: true, reason: "r" }))).toEqual({ decision: "block", reason: "r" });
+describe("raising it", () => {
+  const tmp = () => mkdtemp(join(tmpdir(), "stop-guard-"));
+  const reply = (text: string) => [user("go"), said(text)];
+
+  test("the hook raises the ask as the coordinator, with its role and project", async () => {
+    const dir = await tmp();
+    const ask = await stopGuard(dir, stop(), reply("Should I merge it?"), rokid);
+    expect(ask).toMatchObject({ from: "rokid", role: "project", project: "rokid", title: "Should I merge it?", status: "open" });
+    expect((await listAsks(dir)).map((a) => a.id)).toEqual([ask!.id]);
+  });
+
+  test("the same question is never raised twice by the same session", async () => {
+    const dir = await tmp();
+    await stopGuard(dir, stop(), reply("Should I merge it?"), rokid);
+    expect(await stopGuard(dir, stop({ stop_hook_active: true }), reply("Should I merge it?"), rokid)).toBeNull();
+    expect(await stopGuard(dir, stop(), reply("Done.\n\nshould I merge it ?"), rokid)).toBeNull();
+    expect(await readdir(dir)).toHaveLength(1);
+  });
+
+  test("nor one the session already raised itself, even once answered", async () => {
+    const dir = await tmp();
+    const own = await createAsk(dir, { title: "Should I merge it?" }, rokid);
+    await answerAsk(dir, own.id, "yes");
+    expect(await stopGuard(dir, stop(), reply("Should I merge it?"), rokid)).toBeNull();
+  });
+
+  test("another session's identical question is its own ask", async () => {
+    const dir = await tmp();
+    await createAsk(dir, { title: "Should I merge it?" }, { name: "inkframe", role: "project", project: "inkframe" });
+    expect(await stopGuard(dir, stop(), reply("Should I merge it?"), rokid)).not.toBeNull();
+  });
+
+  test("the answer reaches the coordinator as an ask.answered event", async () => {
+    const dir = await tmp();
+    const ask = await stopGuard(dir, stop(), reply("Should I merge it?"), rokid);
+    expect(ask).not.toBeNull();
+    const { cursor } = feed(await listAsks(dir, { all: true }), { name: "rokid", role: "project" }, null);
+    await answerAsk(dir, ask!.id, "yes, merge");
+    const { events } = feed(await listAsks(dir, { all: true }), { name: "rokid", role: "project" }, cursor);
+    expect(events.map((e) => e.data)).toEqual([{ id: ask!.id, asker: "rokid", project: "rokid", title: "Should I merge it?", answer: "yes, merge" }]);
+  });
+
+  test("nothing to raise is nothing written", async () => {
+    const dir = await tmp();
+    expect(await stopGuard(dir, stop(), reply("Done. Tests pass."), rokid)).toBeNull();
+    expect(await stopGuard(dir, stop(), reply("Should I merge it?"), { ...rokid, role: "root" })).toBeNull();
+    expect(await readdir(dir).catch(() => [])).toEqual([]);
   });
 });
