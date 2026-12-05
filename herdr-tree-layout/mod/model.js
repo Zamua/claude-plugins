@@ -138,3 +138,22 @@ export function closeTab(tab, panes, terminals) {
   const sessions = buildTree(terminals ?? []).sessions.filter((s) => inTab.has(s.address)).map((s) => s.name);
   return { command: { name: "tab.close", args: sessions.length ? { id: tab, confirmed: true } : { id: tab } }, sessions };
 }
+
+// The sidebar's rows, top to bottom, with the tree guides each one draws to its left. `lines` holds one
+// lane per level: "│" passes by, "├" branches off, "└" ends, " " is blank. `stem` drops a line from the
+// row's own icon to its first child. Main (or the start row, when there is no root) heads the tree;
+// a "gap" row spaces the projects apart and carries main's line through.
+export function treeRows(tree, isOpen) {
+  const rows = [{ kind: "root", session: tree.root, lines: [], stem: tree.projects.length > 0 }];
+  tree.projects.forEach((p, i) => {
+    const last = i === tree.projects.length - 1;
+    const open = isOpen(p.name);
+    rows.push({ kind: "gap", lines: ["│"], stem: false });
+    rows.push({ kind: "project", project: p, open, lines: [last ? "└" : "├"], stem: open && p.workers.length > 0 });
+    if (!open) return;
+    p.workers.forEach((w, j) => rows.push({
+      kind: "worker", session: w, project: p, lines: [last ? " " : "│", j === p.workers.length - 1 ? "└" : "├"], stem: false,
+    }));
+  });
+  return rows;
+}
