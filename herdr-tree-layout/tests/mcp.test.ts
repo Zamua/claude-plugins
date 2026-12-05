@@ -51,7 +51,6 @@ describe("the server", () => {
   test("lists ask.answered for push and poll", async () => {
     const { request } = await connect(rokid);
     const list = await request("events/list", {});
-    expect(list.resultType).toBe("complete");
     expect(list.events.map((e: any) => [e.name, e.delivery])).toEqual([["ask.answered", ["push", "poll"]]]);
     expect(list.events[0].payloadSchema.properties).toHaveProperty("answer");
   });
@@ -79,7 +78,8 @@ describe("answers as events", () => {
   test("poll: from now, then each answer this session may see", async () => {
     const { request } = await connect(rokid);
     const first = await request("events/poll", { name: "ask.answered", arguments: {}, cursor: null });
-    expect(first).toMatchObject({ resultType: "complete", events: [], truncated: false, hasMore: false });
+    // The client SDK consumes the wire's resultType: "complete"
+    expect(first).toMatchObject({ events: [], truncated: false, hasMore: false });
     const mine = await createAsk(dir, { title: "Mine?" }, rokid);
     const theirs = await createAsk(dir, { title: "Theirs?" }, other);
     await answerAsk(dir, theirs.id, "no");
