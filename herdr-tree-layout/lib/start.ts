@@ -46,6 +46,9 @@ export interface StartContext {
   delivery?: string;
   // Where per-session files go (the state folder), and plugin folders to load (config `pluginDirs`)
   stateDir?: string;
+  // Whether the session's events polyfill already watches ask.answered (lib/watches.ts), by its
+  // MCP_EVENTS_STATE folder and working folder
+  isWatching?: (state: string, cwd: string) => boolean;
   pluginDirs?: string[];
   newId: (kind: "sp" | "tb", key: string) => string;
   uuid: () => string;

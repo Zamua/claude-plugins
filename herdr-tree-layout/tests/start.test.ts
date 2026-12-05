@@ -254,6 +254,45 @@ describe("answers as MCP events", () => {
   });
 });
 
+describe("making sure an mcp-events session watches", () => {
+  const events = { delivery: "mcp-events", stateDir: "/state", stateHome: "/state" };
+  const record = { name: "main", role: "root" as const, project: "main", cwd: "/w/old", sid: "old-sid" };
+  const last = (hc: string[]) => hc[hc.length - 1];
+  const resume = (o: Partial<StartContext> = {}) => plan({ name: "main", resume: true }, ctx({ live: [], liveNames: [], records: { main: record }, ...events, ...o }));
+
+  test("a resumed session with no watch is told to watch, then wait", () => {
+    const seen: string[][] = [];
+    const p = resume({ isWatching: (state, cwd) => (seen.push([state, cwd]), false) });
+    expect(seen).toEqual([["/state/mcp-events/main", "/w/old"]]);
+    expect(last(p.hc)).toContain("list_watches");
+    expect(last(p.hc)).toContain("watch_event");
+    expect(last(p.hc)).toContain("ask.answered");
+    expect(last(p.hc)).toMatch(/wait/i);
+  });
+
+  test("a resumed session whose watch is saved resumes it by itself: no prompt", () => {
+    expect(last(resume({ isWatching: () => true }).hc)).not.toContain("watch_event");
+  });
+
+  test("a coordinator started without a brief is told to watch", () => {
+    const p = plan({ role: "project", name: "glasses", cwd: "/w" }, ctx({ caller: fromMain, ...events, isWatching: () => false }));
+    expect(last(p.hc)).toContain("watch_event");
+  });
+
+  test("with a brief, the brief alone: the role prompt says to watch first", () => {
+    const p = plan({ role: "project", name: "glasses", cwd: "/w", brief: "Do X" }, ctx({ caller: fromMain, ...events, isWatching: () => false }));
+    expect(last(p.hc)).toBe("Do X");
+  });
+
+  test("hc-send sessions and workers resume without a prompt", () => {
+    const hcSend = plan({ name: "main", resume: true }, ctx({ live: [], liveNames: [], records: { main: record }, isWatching: () => false }));
+    expect(last(hcSend.hc)).not.toContain("watch_event");
+    const w = { name: "w1", role: "worker" as const, project: "rokid", cwd: "/w", sid: "w-sid" };
+    const worker = plan({ name: "w1", resume: true }, ctx({ live: [main, rokid], records: { w1: w }, ...events, isWatching: () => false }));
+    expect(last(worker.hc)).not.toContain("watch_event");
+  });
+});
+
 describe("resuming", () => {
   const record = { name: "main", role: "root" as const, project: "main", cwd: "/w/old", sid: "old-sid" };
 
