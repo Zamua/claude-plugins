@@ -38,6 +38,7 @@ left as it was, and `--remove` takes the section out):
 | `cmd-[` / `cmd-]` | previous / next split in the tab, wrapping |
 | `cmd-shift-[` / `cmd-shift-]` | previous / next tab |
 | `cmd-alt-[` / `cmd-alt-]` | up / down the agent tree |
+| `cmd-b` | hide or show the tree and the inbox together; the rail stays |
 
 ## Models and permissions
 

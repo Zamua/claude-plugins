@@ -87,5 +87,8 @@ export function cyclePane(panes, tab, step) {
 
 // cmd-b: hide the tree menu and the inbox together, or show both when either is hidden; the rail stays
 export function toggleSides(layout, ids = ["menu", "inbox"]) {
-  return [];
+  const nodes = ids.map((id) => findNode(layout, id)).filter(Boolean);
+  const hidden = nodes.filter((n) => n.hidden);
+  const [name, list] = hidden.length ? ["layout.show", hidden] : ["layout.hide", nodes];
+  return list.map((n) => ({ name, args: { id: n.id } }));
 }

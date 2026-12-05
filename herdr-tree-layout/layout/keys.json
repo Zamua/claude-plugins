@@ -5,6 +5,7 @@
     "cmd-shift-[": "tab.prev",
     "cmd-shift-]": "tab.next",
     "cmd-alt-[": "agent.prev",
-    "cmd-alt-]": "agent.next"
+    "cmd-alt-]": "agent.next",
+    "cmd-b": "herdr-tree.toggle-sides"
   }
 }

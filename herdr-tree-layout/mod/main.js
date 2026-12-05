@@ -13,7 +13,7 @@ import {
   agents, checking, closeOverlay, exec, focused, home, layout, nextCommand, openOverlay, panes, props, readTextFile, run, setAgentOrder,
   setBadge, terminals, theme, watchFolder,
 } from "herdr";
-import { buildTree, cyclePane, findNode, isFinishedToast, openAsks, otherAgents, railClick } from "./model.js";
+import { buildTree, cyclePane, toggleSides, findNode, isFinishedToast, openAsks, otherAgents, railClick } from "./model.js";
 
 const ICON = (name) => `mods/herdr-tree/${name}.svg`;
 const ROW = 26;
@@ -209,7 +209,12 @@ export default class HerdrTree extends View {
     const STEP = { "prev-pane": -1, "next-pane": 1 };
     cx.spawn(async () => {
       for (;;) {
-        const step = STEP[String(await nextCommand()).replace(/^herdr-tree[.:]/, "")];
+        const command = String(await nextCommand()).replace(/^herdr-tree[.:]/, "");
+        if (command === "toggle-sides") {
+          for (const c of toggleSides(layout())) run(c.name, c.args);
+          continue;
+        }
+        const step = STEP[command];
         const tab = focused()?.tab;
         const pane = step && tab ? cyclePane(panes(), tab, step) : null;
         if (pane) run("pane.focus", { pane });
