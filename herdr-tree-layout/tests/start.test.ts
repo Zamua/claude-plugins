@@ -1,0 +1,226 @@
+import { describe, expect, test } from "bun:test";
+import { plan, renderRole, type StartContext } from "../lib/start";
+import { sessionOf, newest, type Session } from "../lib/tree";
+
+const models = {
+  root: { model: "claude-opus-5-5", effort: "medium" },
+  project: { model: "claude-opus-5-5", effort: "medium" },
+  worker: { model: "claude-sonnet-5-5", effort: "medium" },
+};
+const prompts = {
+  root: "root {{name}}",
+  project: "coordinator {{name}} of {{project}} under {{parent}}",
+  worker: "worker {{name}} in {{project}} under {{parent}} via {{cli}}",
+};
+const s = (o: Partial<Session>): Session => ({
+  address: "t1", name: "x", role: "worker", project: "p", parent: "", space: "sp1", tab: "tb1", status: "idle", created: 0, ...o,
+});
+const main = s({ address: "t1", name: "main", role: "root", project: "main", space: "spmain" });
+const rokid = s({ address: "t2", name: "rokid", role: "project", project: "rokid", parent: "main", space: "sprokid" });
+
+const ctx = (o: Partial<StartContext> = {}): StartContext => ({
+  caller: null,
+  live: [main, rokid],
+  liveNames: ["main", "rokid"],
+  models,
+  prompts,
+  records: {},
+  cli: "/bin/herdr-tree",
+  home: "/h",
+  newId: (kind, key) => `${kind}-${key}-new`,
+  uuid: () => "uuid-1",
+  ...o,
+});
+const fromMain = { name: "main", role: "root" as const, project: "main" };
+const fromRokid = { name: "rokid", role: "project" as const, project: "rokid" };
+
+const after = (argv: string[], flag: string) => argv[argv.indexOf(flag) + 1];
+const hcFlags = (hc: string[]) => hc.slice(0, hc.indexOf("--"));
+const labels = (hc: string[]) => {
+  const flags = hcFlags(hc);
+  return Object.fromEntries(flags.flatMap((a, i) => (flags[i - 1] === "--label" ? [a] : [])).map((l) => {
+    const at = l.indexOf("=");
+    return [l.slice(0, at), l.slice(at + 1)];
+  }));
+};
+const envOf = (hc: string[]) => {
+  const rest = hc.slice(hc.indexOf("--") + 1);
+  expect(rest[0]).toBe("env");
+  return Object.fromEntries(rest.slice(1, rest.indexOf("claude")).map((p) => [p.slice(0, p.indexOf("=")), p.slice(p.indexOf("=") + 1)]));
+};
+const claudeArgs = (hc: string[]) => hc.slice(hc.indexOf("claude") + 1);
+
+describe("starting main", () => {
+  test("the person starts main as the root on the root model, in a space of its own", () => {
+    const p = plan({ role: "root", name: "main", cwd: "/w" }, ctx({ live: [], liveNames: [] }));
+    expect(p.hc[0]).toBe("run");
+    expect(hcFlags(p.hc)).toEqual(expect.arrayContaining(["--bg", "--json", "--no-parent", "--no-notify", "--keep"]));
+    expect(after(p.hc, "--name")).toBe("main");
+    expect(after(p.hc, "--cwd")).toBe("/w");
+    expect(labels(p.hc)).toEqual({
+      "tree.role": "root", "tree.name": "main", "tree.project": "main", "tree.parent": "",
+      "claude.sid": "uuid-1", "herdr.space": "sp-main-new", "herdr.tab": "tb-main-new",
+    });
+    const c = claudeArgs(p.hc);
+    expect(after(c, "--name")).toBe("main");
+    expect(after(c, "--model")).toBe("claude-opus-5-5");
+    expect(after(c, "--effort")).toBe("medium");
+    expect(after(c, "--session-id")).toBe("uuid-1");
+    expect(p.renames).toEqual([
+      { command: "space.rename", args: { id: "sp-main-new", name: "main" } },
+      { command: "tab.rename", args: { id: "tb-main-new", name: "main" } },
+    ]);
+    expect(p.record).toEqual({ name: "main", role: "root", project: "main", cwd: "/w", sid: "uuid-1" });
+  });
+
+  test("only one root runs at a time", () => {
+    expect(() => plan({ role: "root", name: "chief", cwd: "/w" }, ctx())).toThrow(/main is already the root/);
+  });
+
+  test("a tree session cannot start a root", () => {
+    expect(() => plan({ role: "root", name: "chief", cwd: "/w" }, ctx({ live: [], liveNames: [], caller: fromRokid }))).toThrow(/only the person starts main/i);
+  });
+
+  test("the session learns who it is through its environment", () => {
+    const p = plan({ role: "root", name: "main", cwd: "/w" }, ctx({ live: [], liveNames: [], stateHome: "/state" }));
+    expect(envOf(p.hc)).toEqual({ TREE_NAME: "main", TREE_ROLE: "root", TREE_PROJECT: "main", TREE_PARENT: "", HERDR_TREE_HOME: "/state" });
+  });
+});
+
+describe("starting a project coordinator", () => {
+  test("main starts a coordinator under itself, named for its project, on the coordinator model", () => {
+    const p = plan({ role: "project", name: "inkframe", cwd: "/w/inkframe", brief: "Ship the e-ink app" }, ctx({ caller: fromMain }));
+    expect(labels(p.hc)).toMatchObject({ "tree.role": "project", "tree.name": "inkframe", "tree.project": "inkframe", "tree.parent": "main" });
+    expect(envOf(p.hc)).toMatchObject({ TREE_PARENT: "main", TREE_PROJECT: "inkframe" });
+    const c = claudeArgs(p.hc);
+    expect(after(c, "--model")).toBe("claude-opus-5-5");
+    expect(c[c.length - 1]).toBe("Ship the e-ink app");
+    expect(p.renames[0]).toEqual({ command: "space.rename", args: { id: "sp-inkframe-new", name: "inkframe" } });
+  });
+
+  test("the person can start a coordinator too: it goes under the live root", () => {
+    const p = plan({ role: "project", name: "inkframe", cwd: "/w" }, ctx());
+    expect(labels(p.hc)["tree.parent"]).toBe("main");
+  });
+
+  test("a coordinator needs a live root", () => {
+    expect(() => plan({ role: "project", name: "inkframe", cwd: "/w" }, ctx({ live: [rokid], liveNames: ["rokid"] }))).toThrow(/start main first/i);
+  });
+
+  test("a coordinator cannot start another coordinator", () => {
+    expect(() => plan({ role: "project", name: "inkframe", cwd: "/w" }, ctx({ caller: fromRokid }))).toThrow(/coordinators start workers/i);
+  });
+
+  test("a project has one coordinator", () => {
+    expect(() => plan({ role: "project", name: "rokid2", project: "rokid", cwd: "/w" }, ctx({ caller: fromMain }))).toThrow(/rokid already coordinates rokid/);
+  });
+});
+
+describe("starting a worker", () => {
+  test("a coordinator starts a worker in its own project's space, on the worker model", () => {
+    const p = plan({ role: "worker", name: "rokid-sdk", cwd: "/w/rokid", brief: "Read the SDK" }, ctx({ caller: fromRokid }));
+    expect(labels(p.hc)).toMatchObject({
+      "tree.role": "worker", "tree.name": "rokid-sdk", "tree.project": "rokid", "tree.parent": "rokid",
+      "herdr.space": "sprokid", "herdr.tab": "tb-rokid-sdk-new",
+    });
+    expect(after(claudeArgs(p.hc), "--model")).toBe("claude-sonnet-5-5");
+    expect(p.renames).toEqual([{ command: "tab.rename", args: { id: "tb-rokid-sdk-new", name: "rokid-sdk" } }]);
+  });
+
+  test("a coordinator starts workers only in its own project", () => {
+    expect(() => plan({ role: "worker", name: "w1", project: "other", cwd: "/w" }, ctx({ caller: fromRokid }))).toThrow(/only in rokid/);
+  });
+
+  test("main does not start workers: that skips the coordinator", () => {
+    expect(() => plan({ role: "worker", name: "w1", project: "rokid", cwd: "/w" }, ctx({ caller: fromMain }))).toThrow(/main starts project coordinators/i);
+  });
+
+  test("a worker starts nothing", () => {
+    const caller = { name: "rokid-sdk", role: "worker" as const, project: "rokid" };
+    expect(() => plan({ role: "worker", name: "w2", cwd: "/w" }, ctx({ caller }))).toThrow(/workers don't start sessions/i);
+  });
+
+  test("the person starts a worker under the project's live coordinator", () => {
+    const p = plan({ role: "worker", name: "w1", project: "rokid", cwd: "/w" }, ctx());
+    expect(labels(p.hc)["tree.parent"]).toBe("rokid");
+  });
+
+  test("a worker needs its project's coordinator to be running", () => {
+    expect(() => plan({ role: "worker", name: "w1", project: "ghost", cwd: "/w" }, ctx())).toThrow(/no coordinator is running for ghost/i);
+  });
+});
+
+describe("names, models and prompts", () => {
+  test("names are short lowercase words with dashes", () => {
+    expect(() => plan({ role: "project", name: "Bad Name", cwd: "/w" }, ctx({ caller: fromMain }))).toThrow(/lowercase/);
+  });
+
+  test("a name is unique among live terminals", () => {
+    expect(() => plan({ role: "project", name: "busy", cwd: "/w" }, ctx({ caller: fromMain, liveNames: ["main", "rokid", "busy"] }))).toThrow(/busy is already running/);
+  });
+
+  test("each role runs the model its config names", () => {
+    const m = { ...models, worker: { model: "claude-haiku-5-5", effort: "low" } };
+    const c = claudeArgs(plan({ role: "worker", name: "w1", cwd: "/w" }, ctx({ caller: fromRokid, models: m })).hc);
+    expect(after(c, "--model")).toBe("claude-haiku-5-5");
+    expect(after(c, "--effort")).toBe("low");
+  });
+
+  test("the role prompt is appended with the session's place in the tree filled in", () => {
+    const c = claudeArgs(plan({ role: "worker", name: "w1", cwd: "/w" }, ctx({ caller: fromRokid })).hc);
+    expect(after(c, "--append-system-prompt")).toBe("worker w1 in rokid under rokid via /bin/herdr-tree");
+  });
+
+  test("renderRole fills every placeholder and leaves unknown ones", () => {
+    expect(renderRole("{{a}} and {{a}} but {{b}}", { a: "x" })).toBe("x and x but {{b}}");
+  });
+
+  test("the messaging guard is the session's SendMessage hook", () => {
+    const c = claudeArgs(plan({ role: "worker", name: "w1", cwd: "/w" }, ctx({ caller: fromRokid })).hc);
+    expect(JSON.parse(after(c, "--settings"))).toEqual({
+      hooks: { PreToolUse: [{ matcher: "SendMessage", hooks: [{ type: "command", command: "'/bin/herdr-tree' guard" }] }] },
+    });
+  });
+});
+
+describe("resuming", () => {
+  const record = { name: "main", role: "root" as const, project: "main", cwd: "/w/old", sid: "old-sid" };
+
+  test("a closed session comes back with its conversation, folder and place", () => {
+    const p = plan({ name: "main", resume: true }, ctx({ live: [], liveNames: [], records: { main: record } }));
+    const c = claudeArgs(p.hc);
+    expect(after(c, "--resume")).toBe("old-sid");
+    expect(c).not.toContain("--session-id");
+    expect(after(p.hc, "--cwd")).toBe("/w/old");
+    expect(labels(p.hc)["claude.sid"]).toBe("old-sid");
+    expect(p.record).toEqual(record);
+  });
+
+  test("resuming needs a record of the session", () => {
+    expect(() => plan({ name: "ghost", resume: true }, ctx())).toThrow(/no record of ghost/i);
+  });
+});
+
+describe("the live tree", () => {
+  const t = (labels: Record<string, string>, o: any = {}) => ({ address: "t9", name: "n", state: "live", status: "idle", created_ms: 5, labels, ...o });
+
+  test("a terminal labelled with a tree role is a session", () => {
+    expect(sessionOf(t({ "tree.role": "worker", "tree.name": "w1", "tree.project": "p", "tree.parent": "c", "herdr.space": "sp", "herdr.tab": "tb" }))).toEqual({
+      address: "t9", name: "w1", role: "worker", project: "p", parent: "c", space: "sp", tab: "tb", status: "idle", created: 5,
+    });
+  });
+
+  test("unlabelled, unknown-role and finished terminals are not", () => {
+    expect(sessionOf(t({}))).toBeNull();
+    expect(sessionOf(t({ "tree.role": "boss" }))).toBeNull();
+    expect(sessionOf(t({ "tree.role": "root" }, { state: "finished" }))).toBeNull();
+  });
+
+  test("the newest session of a role wins while a restart overlaps", () => {
+    const a = s({ name: "a", role: "root", created: 1 });
+    const b = s({ name: "b", role: "root", created: 2 });
+    expect(newest([a, b], "root")?.name).toBe("b");
+    expect(newest([rokid], "project", "rokid")?.name).toBe("rokid");
+    expect(newest([rokid], "project", "other")).toBeNull();
+  });
+});

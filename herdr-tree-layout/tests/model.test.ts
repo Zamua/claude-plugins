@@ -1,0 +1,113 @@
+import { describe, expect, test } from "bun:test";
+import { buildTree, findNode, openAsks, otherAgents, railClick, rollup, statusOf } from "../mod/model.js";
+
+const term = (address: string, labels: Record<string, string>, o: any = {}) => ({ address, name: labels["tree.name"] ?? null, state: "live", status: "idle", created_ms: 1, labels, ...o });
+const root = (name: string, o: any = {}) => term(`t-${name}`, { "tree.role": "root", "tree.name": name, "tree.project": "main", "tree.parent": "" }, o);
+const lead = (name: string, o: any = {}) => term(`t-${name}`, { "tree.role": "project", "tree.name": name, "tree.project": name, "tree.parent": "main" }, o);
+const worker = (name: string, project: string, o: any = {}) => term(`t-${name}`, { "tree.role": "worker", "tree.name": name, "tree.project": project, "tree.parent": project }, o);
+
+describe("statuses", () => {
+  test("an agent error counts as blocked and anything unknown as idle", () => {
+    expect(statusOf({ status: "error" })).toBe("blocked");
+    expect(statusOf({ status: "working" })).toBe("working");
+    expect(statusOf({ status: null })).toBe("idle");
+  });
+
+  test("a project shows its most urgent session", () => {
+    expect(rollup([{ status: "idle" }, { status: "working" }, { status: "done" }])).toBe("working");
+    expect(rollup([{ status: "working" }, { status: "blocked" }])).toBe("blocked");
+    expect(rollup([])).toBe("idle");
+  });
+});
+
+describe("the tree", () => {
+  test("main on top, coordinators by name, workers under their coordinator", () => {
+    const m = buildTree([
+      worker("rokid-ui", "rokid", { status: "working" }),
+      lead("rokid"),
+      root("main"),
+      lead("inkframe"),
+      worker("rokid-sdk", "rokid"),
+      term("t-shell", {}),
+    ]);
+    expect(m.root?.name).toBe("main");
+    expect(m.projects.map((p: any) => p.name)).toEqual(["inkframe", "rokid"]);
+    const rokid = m.projects[1];
+    expect(rokid.lead.address).toBe("t-rokid");
+    expect(rokid.workers.map((w: any) => w.name)).toEqual(["rokid-sdk", "rokid-ui"]);
+    expect(rokid.status).toBe("working");
+    expect(m.sessions.length).toBe(5);
+  });
+
+  test("workers stay visible when their coordinator has gone", () => {
+    const m = buildTree([root("main"), worker("orphan", "rokid")]);
+    expect(m.projects).toHaveLength(1);
+    expect(m.projects[0]).toMatchObject({ name: "rokid", lead: null });
+    expect(m.projects[0].workers[0].name).toBe("orphan");
+  });
+
+  test("the newest root wins while it restarts, and finished terminals drop out", () => {
+    const m = buildTree([root("old", { created_ms: 1 }), root("main", { created_ms: 2 }), lead("gone", { state: "finished" })]);
+    expect(m.root.name).toBe("main");
+    expect(m.projects).toEqual([]);
+  });
+
+  test("no root is a null root", () => {
+    expect(buildTree([lead("rokid")]).root).toBeNull();
+  });
+});
+
+describe("the rail", () => {
+  const layout = (hidden: boolean, active: string) => ({
+    id: "root", type: "row", children: [
+      { id: "rail", type: "block" },
+      { id: "menu", type: "stack", hidden, active, children: [{ id: "agents" }, { id: "later" }] },
+    ],
+  });
+
+  test("finds a node anywhere in the layout", () => {
+    expect(findNode(layout(false, "agents"), "menu")?.type).toBe("stack");
+    expect(findNode(layout(false, "agents"), "nope")).toBeNull();
+  });
+
+  test("a button opens its menu when the menu is folded", () => {
+    expect(railClick(layout(true, "agents"), "menu", "agents")).toEqual([
+      { name: "layout.select", args: { stack: "menu", child: "agents" } },
+      { name: "layout.show", args: { id: "menu" } },
+    ]);
+  });
+
+  test("pressing the shown button again folds the menu", () => {
+    expect(railClick(layout(false, "agents"), "menu", "agents")).toEqual([{ name: "layout.hide", args: { id: "menu" } }]);
+  });
+
+  test("another button switches the menu", () => {
+    expect(railClick(layout(false, "later"), "menu", "agents")).toEqual([{ name: "layout.select", args: { stack: "menu", child: "agents" } }]);
+  });
+
+  test("a stack with no active child shows its first", () => {
+    const l = { id: "menu", type: "stack", children: [{ id: "agents" }] };
+    expect(railClick(l, "menu", "agents")).toEqual([{ name: "layout.hide", args: { id: "menu" } }]);
+  });
+});
+
+describe("the inbox list", () => {
+  test("open asks, oldest first, skipping anything malformed", () => {
+    const asks = openAsks([
+      { id: "A2", title: "b", status: "open", created: "2026-12-05T12:05:00Z" },
+      { id: "A1", title: "a", status: "open", created: "2026-12-05T12:00:00Z" },
+      { id: "A3", title: "c", status: "answered", created: "2026-12-05T11:00:00Z" },
+      null,
+      { nope: true },
+    ]);
+    expect(asks.map((a: any) => a.id)).toEqual(["A1", "A2"]);
+  });
+});
+
+describe("agents outside the tree", () => {
+  test("stay listed so they can be reached", () => {
+    const m = buildTree([root("main")]);
+    const agents = [{ address: "t-main" }, { address: "t3" }];
+    expect(otherAgents(agents, m).map((a: any) => a.address)).toEqual(["t3"]);
+  });
+});
