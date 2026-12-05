@@ -73,5 +73,5 @@ export function otherAgents(agents, tree) {
 
 // Herdr's "<agent> finished" toast, posted when an agent finishes while nobody is looking
 export function isFinishedToast(p) {
-  return false;
+  return p?.action?.name === "agent.focus" && / finished$/.test(p?.title ?? "");
 }

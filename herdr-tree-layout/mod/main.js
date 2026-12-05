@@ -3,6 +3,7 @@
 //   { part: "agents" }  the tree: Main, each project's coordinator, its workers
 //   { part: "inbox" }   the person's open asks
 //   { part: "ask" }     the dialog for one ask (opened by the inbox)
+//   no part, as the layout root's "toast" mod: every notification; "<agent> finished" ones are dropped
 // Optional props: { cli } the herdr-tree command, { state } its state folder.
 
 import { View, div, svg } from "gpui-kit";
@@ -11,7 +12,7 @@ import {
   agents, checking, closeOverlay, exec, focused, home, layout, openOverlay, props, readTextFile, run, setAgentOrder,
   setBadge, terminals, theme, watchFolder,
 } from "herdr";
-import { buildTree, openAsks, otherAgents, railClick, findNode } from "./model.js";
+import { buildTree, findNode, isFinishedToast, openAsks, otherAgents, railClick } from "./model.js";
 
 const ICON = (name) => `mods/herdr-tree/${name}.svg`;
 const ROW = 26;
@@ -62,9 +63,36 @@ const header = (t, title, extra) => h_flex().h(40).flex_none().px(14).gap(8).ite
 export default class HerdrTree extends View {
   init(_props, cx) {
     const part = props()?.part;
+    if (!part && props()?.overlay) this.initToast(cx);
     if (part === "agents") this.initAgents(cx);
     if (part === "inbox") this.initInbox(cx);
     if (part === "ask") this.initAsk(cx);
+  }
+
+  // ---- toast: Herdr's notifications, drawn plainly, minus "<agent> finished" ---------------
+
+  initToast(cx) {
+    const p = props();
+    this.toast = true;
+    this.dropped = isFinishedToast(p);
+    if (this.dropped) return closeOverlay(p.overlay);
+    if (p.timeout > 0) cx.timer.after(p.timeout, () => closeOverlay(p.overlay));
+  }
+
+  renderToast(t) {
+    const p = props() ?? {};
+    if (this.dropped) return div();
+    const dot = { error: t.blocked, warning: t.working, success: t.done }[p.level] ?? t.accent;
+    return h_flex().id("toast").size_full().px(18).gap(12).items_center().bg(t.popover).cursor_pointer()
+      .hover((el) => el.bg(t.hover))
+      .on_click(() => {
+        if (p.action?.name) run(p.action.name, p.action.args ?? {});
+        closeOverlay(p.overlay);
+      })
+      .child(div().size(8).rounded(4).flex_none().bg(dot))
+      .child(v_flex().flex_1().overflow_hidden()
+        .child(div().truncate().font_semibold().text_size(13).text_color(t.foreground).child(p.title ?? ""))
+        .when(Boolean(p.body), (el) => el.child(div().truncate().text_size(12).text_color(t.muted).child(String(p.body).split("\n", 1)[0]))));
   }
 
   // ---- agents -------------------------------------------------------------------------------
@@ -330,6 +358,7 @@ export default class HerdrTree extends View {
   render() {
     const t = theme();
     const part = props()?.part;
+    if (this.toast) return this.renderToast(t);
     if (part === "rail") return this.renderRail(t);
     if (part === "inbox") return this.renderInbox(t);
     if (part === "ask") return this.renderAsk(t);

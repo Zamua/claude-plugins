@@ -4,6 +4,7 @@
   "title": "Agent tree",
   "preview": "layouts/herdr-tree.svg",
   "background": "canvas",
+  "toast": "herdr-tree",
   "divider": {
     "width": 1,
     "color": "border"
