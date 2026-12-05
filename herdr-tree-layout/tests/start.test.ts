@@ -279,6 +279,11 @@ describe("making sure an mcp-events session watches", () => {
       expect(text).toContain("unwatch_event");
       expect(text).toMatch(/server changed/i);
       expect(text).toContain("herdr-tree asks");
+      // Re-watch only after checking the session's own config still runs the local herdr-tree as itself
+      expect(text).toContain("/state/mcp/main.json");
+      expect(text).toContain("/bin/herdr-tree");
+      expect(text).toContain("--name main");
+      expect(text).toMatch(/raise an ask/i);
     }
   });
 
