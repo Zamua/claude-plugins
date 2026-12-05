@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { buildTree, cyclePane, findNode, isFinishedToast, openAsks, otherAgents, railClick, rollup, statusOf } from "../mod/model.js";
+import { buildTree, cyclePane, findNode, isFinishedToast, openAsks, otherAgents, railClick, rollup, toggleSides, statusOf } from "../mod/model.js";
 
 const term = (address: string, labels: Record<string, string>, o: any = {}) => ({ address, name: labels["tree.name"] ?? null, state: "live", status: "idle", created_ms: 1, labels, ...o });
 const root = (name: string, o: any = {}) => term(`t-${name}`, { "tree.role": "root", "tree.name": name, "tree.project": "main", "tree.parent": "" }, o);
@@ -148,5 +148,23 @@ describe("pane cycling", () => {
     expect(cyclePane([pane("p1", "a", true)], "a", 1)).toBe(null);
     expect(cyclePane(list, "zzz", 1)).toBe(null);
     expect(cyclePane([], "a", 1)).toBe(null);
+  });
+});
+
+describe("toggleSides", () => {
+  const lay = (menu: boolean, inbox: boolean) => ({ id: "root", children: [{ id: "rail" }, { id: "menu", hidden: !menu }, { id: "chat" }, { id: "inbox", hidden: !inbox }] });
+  const cmd = (name: string, id: string) => ({ name, args: { id } });
+  test("hides both when both show", () => {
+    expect(toggleSides(lay(true, true))).toEqual([cmd("layout.hide", "menu"), cmd("layout.hide", "inbox")]);
+  });
+  test("shows both when both are hidden", () => {
+    expect(toggleSides(lay(false, false))).toEqual([cmd("layout.show", "menu"), cmd("layout.show", "inbox")]);
+  });
+  test("shows the hidden one when only one is hidden, so the pair comes back together", () => {
+    expect(toggleSides(lay(false, true))).toEqual([cmd("layout.show", "menu")]);
+    expect(toggleSides(lay(true, false))).toEqual([cmd("layout.show", "inbox")]);
+  });
+  test("never touches the rail and skips ids the layout lacks", () => {
+    expect(toggleSides({ id: "root", children: [{ id: "rail" }, { id: "menu" }] })).toEqual([cmd("layout.hide", "menu")]);
   });
 });

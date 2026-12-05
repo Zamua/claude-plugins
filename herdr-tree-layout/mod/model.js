@@ -84,3 +84,8 @@ export function cyclePane(panes, tab, step) {
   if (at < 0) return list.length ? list[step > 0 ? 0 : list.length - 1].pane : null;
   return list[(at + step + list.length) % list.length].pane;
 }
+
+// cmd-b: hide the tree menu and the inbox together, or show both when either is hidden; the rail stays
+export function toggleSides(layout, ids = ["menu", "inbox"]) {
+  return [];
+}
