@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { blockedSessions, buildTree, cyclePane, inboxBadge, findNode, isFinishedToast, openAsks, otherAgents, railClick, rollup, toggleSides, statusOf } from "../mod/model.js";
+import { blockedSessions, buildTree, cyclePane, inboxBadge, findNode, isFinishedToast, openAsks, otherAgents, railClick, rollup, toggleSides, statusOf, statusLabel, projectSummary } from "../mod/model.js";
 
 const term = (address: string, labels: Record<string, string>, o: any = {}) => ({ address, name: labels["tree.name"] ?? null, state: "live", status: "idle", created_ms: 1, labels, ...o });
 const root = (name: string, o: any = {}) => term(`t-${name}`, { "tree.role": "root", "tree.name": name, "tree.project": "main", "tree.parent": "" }, o);
@@ -194,5 +194,24 @@ describe("blocked sessions in the inbox", () => {
     expect(inboxBadge([], [{ name: "rokid" }])).toBe("1");
     expect(inboxBadge([{ id: "A1" }], [])).toBe("1");
     expect(inboxBadge([], [])).toBeNull();
+  });
+});
+
+describe("sidebar labels", () => {
+  test("each status has a short word, finished for done", () => {
+    expect(statusLabel("working")).toBe("working");
+    expect(statusLabel("blocked")).toBe("blocked");
+    expect(statusLabel("idle")).toBe("idle");
+    expect(statusLabel("done")).toBe("finished");
+    expect(statusLabel("weird")).toBe("idle");
+  });
+
+  test("a coordinator's second line counts its workers and the busy ones", () => {
+    const p = (statuses: string[]) => ({ workers: statuses.map((status, i) => ({ name: `w${i}`, status })) });
+    expect(projectSummary(p([]))).toBe("no workers");
+    expect(projectSummary(p(["idle"]))).toBe("1 worker");
+    expect(projectSummary(p(["idle", "working", "working"]))).toBe("3 workers · 2 working");
+    expect(projectSummary(p(["working", "blocked"]))).toBe("2 workers · 1 blocked · 1 working");
+    expect(projectSummary(p(["done", "idle"]))).toBe("2 workers · 1 finished");
   });
 });
