@@ -1,0 +1,10 @@
+{
+  "layout:herdr-tree": {
+    "cmd-[": "herdr-tree.prev-pane",
+    "cmd-]": "herdr-tree.next-pane",
+    "cmd-shift-[": "tab.prev",
+    "cmd-shift-]": "tab.next",
+    "cmd-alt-[": "agent.prev",
+    "cmd-alt-]": "agent.next"
+  }
+}

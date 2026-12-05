@@ -1,5 +1,6 @@
 // The agent tree's panels. One mod, drawn by the part its layout block names in props:
-//   { part: "rail" }    the icon rail; each button opens its menu in the `menu` stack
+//   { part: "rail" }    the icon rail; each button opens its menu in the `menu` stack. Always shown,
+//                       so it also takes the key commands herdr-tree.prev-pane and herdr-tree.next-pane
 //   { part: "agents" }  the tree: Main, each project's coordinator, its workers
 //   { part: "inbox" }   the person's open asks
 //   { part: "ask" }     the dialog for one ask (opened by the inbox)
@@ -9,10 +10,10 @@
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, TextView } from "gpui-base";
 import {
-  agents, checking, closeOverlay, exec, focused, home, layout, openOverlay, props, readTextFile, run, setAgentOrder,
+  agents, checking, closeOverlay, exec, focused, home, layout, nextCommand, openOverlay, panes, props, readTextFile, run, setAgentOrder,
   setBadge, terminals, theme, watchFolder,
 } from "herdr";
-import { buildTree, findNode, isFinishedToast, openAsks, otherAgents, railClick } from "./model.js";
+import { buildTree, cyclePane, findNode, isFinishedToast, openAsks, otherAgents, railClick } from "./model.js";
 
 const ICON = (name) => `mods/herdr-tree/${name}.svg`;
 const ROW = 26;
@@ -64,6 +65,7 @@ export default class HerdrTree extends View {
   init(_props, cx) {
     const part = props()?.part;
     if (!part && props()?.overlay) this.initToast(cx);
+    if (part === "rail") this.initRail(cx);
     if (part === "agents") this.initAgents(cx);
     if (part === "inbox") this.initInbox(cx);
     if (part === "ask") this.initAsk(cx);
@@ -200,6 +202,20 @@ export default class HerdrTree extends View {
   }
 
   // ---- rail ---------------------------------------------------------------------------------
+
+  // Ghostty-style split cycling: Herdr has pane.go by direction only, so step through the tab's panes
+  initRail(cx) {
+    if (checking()) return;
+    const STEP = { "prev-pane": -1, "next-pane": 1 };
+    cx.spawn(async () => {
+      for (;;) {
+        const step = STEP[String(await nextCommand()).replace(/^herdr-tree[.:]/, "")];
+        const tab = focused()?.tab;
+        const pane = step && tab ? cyclePane(panes(), tab, step) : null;
+        if (pane) run("pane.focus", { pane });
+      }
+    });
+  }
 
   renderRail(t) {
     const tree = layout();

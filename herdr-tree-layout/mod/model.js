@@ -78,5 +78,9 @@ export function isFinishedToast(p) {
 
 // The pane `step` (+1 / -1) away from the focused one in `tab`, in panes() order, wrapping; null if none
 export function cyclePane(panes, tab, step) {
-  return null;
+  const list = (panes ?? []).filter((p) => p?.tab === tab);
+  const at = list.findIndex((p) => p.focused);
+  if (at >= 0 && list.length < 2) return null;
+  if (at < 0) return list.length ? list[step > 0 ? 0 : list.length - 1].pane : null;
+  return list[(at + step + list.length) % list.length].pane;
 }

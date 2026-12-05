@@ -11,8 +11,20 @@ here=$(cd "$(dirname "$0")" && pwd)
 app=${HERDR_APP_HOME:-$HOME/.config/herdr-app}
 bin=$HOME/.local/bin
 mod=$app/mods/herdr-tree
+keys=$app/keys.json
+
+# Sets or removes only our "layout:herdr-tree" section of the person's keys.json; jq keeps the rest as it was
+keys() {
+  [ -f "$keys" ] || { echo "No $keys; skipped the herdr-tree keys" >&2; return 0; }
+  command -v jq >/dev/null || { echo "herdr-tree keys need jq; skipped them" >&2; return 0; }
+  local tmp=$keys.herdr-tree.tmp
+  if [ "$1" = remove ]; then jq 'del(.["layout:herdr-tree"])' "$keys" > "$tmp"
+  else jq --slurpfile add "$here/layout/keys.json" '. + $add[0]' "$keys" > "$tmp"; fi
+  if cmp -s "$tmp" "$keys"; then rm "$tmp"; else mv "$tmp" "$keys"; fi
+}
 
 if [ "${1:-}" = --remove ]; then
+  keys remove
   rm -rf "$mod" "$app/layouts/herdr-tree.json" "$app/layouts/herdr-tree.svg" "$bin/herdr-tree"
   echo "Removed. Switch Herdr back with: herdr-app do layout.switch '{\"name\":\"main\"}'"
   exit 0
@@ -35,5 +47,6 @@ cat > "$bin/herdr-tree" <<EOF
 HERDR_TREE_CLI="$bin/herdr-tree" exec "$bun" "$here/bin/herdr-tree.ts" "\$@"
 EOF
 chmod +x "$bin/herdr-tree"
+keys set
 
 echo "Installed. Show it with: herdr-app do layout.switch '{\"name\":\"herdr-tree\"}'"

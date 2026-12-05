@@ -27,6 +27,18 @@ takes it out. Needs `bun`.
 
 Press **Start main** at the top of the tree, or run `herdr-tree start root`.
 
+## Keys
+
+While this layout shows, `install.sh` adds Ghostty-style keys as the `layout:herdr-tree` section of
+`~/.config/herdr-app/keys.json` (from `layout/keys.json`, merged with `jq`; the rest of the file is
+left as it was, and `--remove` takes the section out):
+
+| Keys | Moves to |
+|---|---|
+| `cmd-[` / `cmd-]` | previous / next split in the tab, wrapping |
+| `cmd-shift-[` / `cmd-shift-]` | previous / next tab |
+| `cmd-alt-[` / `cmd-alt-]` | up / down the agent tree |
+
 ## Models and permissions
 
 Each role's model, effort and permission mode, overridable in `~/.config/herdr-tree/config.json`:
