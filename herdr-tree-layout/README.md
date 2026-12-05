@@ -9,6 +9,11 @@ A [Herdr app](https://herdr.dev) layout for running a tree of Claude Code sessio
 Sessions message each other with Claude Code's own SendMessage, and only along the tree: Main and its
 coordinators, a coordinator and its workers. A hook blocks any message that skips a level.
 
+A Stop hook keeps questions for the person from getting lost in a chat. When a turn of Main or a
+coordinator ends by asking the person something and raised no ask, it reminds the session once to
+raise it with `herdr-tree ask` (or say none is needed); a worker is reminded to send it to its
+coordinator instead. It is a text heuristic with no model call, and it never reminds twice in a turn.
+
 The window is a rail of buttons (Agents, for now), the menu for the selected button (the tree), the
 chat with the selected agent, and an inbox of the asks Main and the coordinators raised for you.
 Clicking an ask opens it: pick an option or write an answer, and it is typed into the asking
@@ -89,7 +94,7 @@ Each session is a herdr-core terminal labelled `tree.role`, `tree.name`, `tree.p
 
 ```
 bin/herdr-tree.ts   the command
-lib/                launch planning, asks, the messaging guard (tested)
+lib/                launch planning, asks, the messaging and asks guards (tested)
 roles/              the system prompt appended for each role
 mod/                the Herdr mod: rail, tree, inbox and ask dialog, by the `part` prop
 layout/             the Herdr layout and its preview

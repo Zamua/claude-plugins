@@ -8,6 +8,7 @@ import { parseArgs } from "util";
 import { answerAsk, closeAsk, createAsk, listAsks } from "../lib/asks";
 import { DEFAULT_DELIVERY, DELIVERIES, deliveryFrom, hcSendDelivery, mcpEventsDelivery } from "../lib/delivery";
 import { decide, hookOutput } from "../lib/guard";
+import { decideStop, stopOutput } from "../lib/stop";
 import { app, asksDir, hc, live, paths, recordsDir, run } from "../lib/host";
 import { plan, type Caller, type Model, type Record } from "../lib/start";
 import { ROLES, type Role, type Session } from "../lib/tree";
@@ -27,6 +28,7 @@ const USAGE = `herdr-tree: the agent tree in Herdr
   answer <id> <answer>                    record the person's answer and send it to the asker and Main
   close <id>                              withdraw an ask the person answered some other way
   guard                                   the SendMessage hook: messages follow the tree
+  stop-guard                              the Stop hook: a question for the person goes to the inbox
   mcp                                     this session's MCP server: ask tools and answer events (stdio)`;
 
 const DEFAULT_MODELS: { [r in Role]: Model } = {
@@ -114,6 +116,22 @@ async function start(positionals: string[], values: any, resume: boolean) {
     `${parent ? ` under ${parent}` : ""}, on ${m.model} ${m.effort}.${resume ? " Resumed its conversation." : ""}`);
 }
 
+// The transcript's last 2MB as entries: enough for the current turn
+async function transcriptTail(path: string | undefined, bytes = 2_000_000): Promise<any[]> {
+  if (!path) return [];
+  const file = Bun.file(path);
+  const size = file.size;
+  let text = await file.slice(Math.max(0, size - bytes), size).text();
+  if (size > bytes) text = text.slice(text.indexOf("\n") + 1);
+  return text.split("\n").flatMap((line) => {
+    try {
+      return line.trim() ? [JSON.parse(line)] : [];
+    } catch {
+      return [];
+    }
+  });
+}
+
 function lsText(sessions: Session[]): string {
   const root = sessions.filter((s) => s.role === "root").sort((a, b) => b.created - a.created)[0];
   const lines = [root ? `${root.name} (main, ${root.status})` : "(no root running: herdr-tree start root)"];
@@ -189,6 +207,14 @@ async function main() {
       if (out) console.log(out);
       return;
     }
+    case "stop-guard": {
+      const input = JSON.parse((await new Response(Bun.stdin.stream()).text()) || "{}");
+      const role = process.env.TREE_ROLE as Role;
+      if (!ROLES.includes(role) || input?.stop_hook_active) return;
+      const out = stopOutput(decideStop(input, await transcriptTail(input?.transcript_path), { role, parent: process.env.TREE_PARENT }));
+      if (out) console.log(out);
+      return;
+    }
     case "mcp": {
       // Loaded here only: the MCP SDK stays out of the guard hook and the other commands
       const [{ serveStdio }, { createServer }] = await Promise.all([import("@modelcontextprotocol/server/stdio"), import("../lib/mcp")]);
@@ -206,8 +232,8 @@ async function main() {
 }
 
 main().catch((e) => {
-  // The guard never blocks a send because the guard itself failed
-  if (process.argv[2] === "guard") process.exit(0);
+  // The guards never block a send or a stop because the guard itself failed
+  if (process.argv[2] === "guard" || process.argv[2] === "stop-guard") process.exit(0);
   console.error(`herdr-tree: ${e?.message ?? e}`);
   process.exit(1);
 });

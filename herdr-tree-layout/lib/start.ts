@@ -159,7 +159,12 @@ export function plan(req: StartRequest, ctx: StartContext): Plan {
   const model = ctx.models[role];
   const events = ctx.delivery === "mcp-events" && role !== "worker" ? eventsLaunch(name, ctx, env) : null;
   const prompt = renderRole(ctx.prompts[role], { name, role, project, parent, cli: ctx.cli }) + (events?.prompt ?? "");
-  const settings = { hooks: { PreToolUse: [{ matcher: "SendMessage", hooks: [{ type: "command", command: `${quote(ctx.cli)} guard` }] }] } };
+  const settings = {
+    hooks: {
+      PreToolUse: [{ matcher: "SendMessage", hooks: [{ type: "command", command: `${quote(ctx.cli)} guard` }] }],
+      Stop: [{ hooks: [{ type: "command", command: `${quote(ctx.cli)} stop-guard` }] }],
+    },
+  };
   const claude = [
     "claude", "--name", name, "--model", model.model, "--effort", model.effort, "--permission-mode", model.permissionMode,
     ...(record ? ["--resume", sid] : ["--session-id", sid]),
