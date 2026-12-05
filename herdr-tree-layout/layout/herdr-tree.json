@@ -51,33 +51,49 @@
     },
     {
       "id": "chat",
-      "type": "block",
-      "padding": 8,
-      "content": {
-        "tab": "active",
-        "pane": {
-          "gap": 8,
-          "radius": 10,
-          "background": "background",
-          "lone": true,
-          "border": {
-            "width": 1,
-            "color": "border"
+      "type": "column",
+      "children": [
+        {
+          "id": "tabs",
+          "type": "block",
+          "size": {
+            "px": 34
           },
-          "focus": {
-            "width": 1,
-            "color": "accent"
-          },
-          "header": {
-            "content": {
-              "mod": "pane"
-            },
-            "height": 30,
-            "position": "top",
-            "reveal": "always"
+          "content": {
+            "mod": "tabs"
+          }
+        },
+        {
+          "id": "chat-pane",
+          "type": "block",
+          "padding": 8,
+          "content": {
+            "tab": "active",
+            "pane": {
+              "gap": 8,
+              "radius": 10,
+              "background": "background",
+              "lone": true,
+              "border": {
+                "width": 1,
+                "color": "border"
+              },
+              "focus": {
+                "width": 1,
+                "color": "accent"
+              },
+              "header": {
+                "content": {
+                  "mod": "pane"
+                },
+                "height": 30,
+                "position": "top",
+                "reveal": "always"
+              }
+            }
           }
         }
-      }
+      ]
     },
     {
       "id": "inbox",
