@@ -75,3 +75,8 @@ export function otherAgents(agents, tree) {
 export function isFinishedToast(p) {
   return p?.action?.name === "agent.focus" && / finished$/.test(p?.title ?? "");
 }
+
+// The pane `step` (+1 / -1) away from the focused one in `tab`, in panes() order, wrapping; null if none
+export function cyclePane(panes, tab, step) {
+  return null;
+}

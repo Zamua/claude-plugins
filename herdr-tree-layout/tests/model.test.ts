@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { buildTree, findNode, isFinishedToast, openAsks, otherAgents, railClick, rollup, statusOf } from "../mod/model.js";
+import { buildTree, cyclePane, findNode, isFinishedToast, openAsks, otherAgents, railClick, rollup, statusOf } from "../mod/model.js";
 
 const term = (address: string, labels: Record<string, string>, o: any = {}) => ({ address, name: labels["tree.name"] ?? null, state: "live", status: "idle", created_ms: 1, labels, ...o });
 const root = (name: string, o: any = {}) => term(`t-${name}`, { "tree.role": "root", "tree.name": name, "tree.project": "main", "tree.parent": "" }, o);
@@ -123,5 +123,30 @@ describe("toasts", () => {
     expect(isFinishedToast({ title: "finished", body: "x" })).toBe(false);
     expect(isFinishedToast({})).toBe(false);
     expect(isFinishedToast(null)).toBe(false);
+  });
+});
+
+describe("pane cycling", () => {
+  const pane = (pane: string, tab: string, focused = false) => ({ pane, tab, focused });
+  const list = [pane("p1", "a"), pane("x1", "b"), pane("p2", "a", true), pane("p3", "a"), pane("x2", "b")];
+  test("next and previous stay in the focused tab, in panes() order", () => {
+    expect(cyclePane(list, "a", 1)).toBe("p3");
+    expect(cyclePane(list, "a", -1)).toBe("p1");
+  });
+  test("it wraps at both ends", () => {
+    const last = [pane("p1", "a"), pane("p2", "a"), pane("p3", "a", true)];
+    expect(cyclePane(last, "a", 1)).toBe("p1");
+    const first = [pane("p1", "a", true), pane("p2", "a"), pane("p3", "a")];
+    expect(cyclePane(first, "a", -1)).toBe("p3");
+  });
+  test("with no focused pane it starts at the first or last", () => {
+    const none = [pane("p1", "a"), pane("p2", "a")];
+    expect(cyclePane(none, "a", 1)).toBe("p1");
+    expect(cyclePane(none, "a", -1)).toBe("p2");
+  });
+  test("a lone pane or an empty tab gives nothing to move to", () => {
+    expect(cyclePane([pane("p1", "a", true)], "a", 1)).toBe(null);
+    expect(cyclePane(list, "zzz", 1)).toBe(null);
+    expect(cyclePane([], "a", 1)).toBe(null);
   });
 });
