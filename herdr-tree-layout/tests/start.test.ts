@@ -186,10 +186,54 @@ describe("names, models and prompts", () => {
     const guard = [{ matcher: "SendMessage", hooks: [{ type: "command", command: "'/bin/herdr-tree' guard" }] }];
     const settings = (p: { hc: string[] }) => JSON.parse(after(claudeArgs(p.hc), "--settings"));
     expect(settings(plan({ role: "root", name: "main", cwd: "/w" }, ctx({ live: [], liveNames: [] })))).toEqual({ hooks: { PreToolUse: guard } });
-    expect(settings(plan({ role: "worker", name: "w1", cwd: "/w" }, ctx({ caller: fromRokid })))).toEqual({ hooks: { PreToolUse: guard } });
+    expect(settings(plan({ role: "worker", name: "w1", cwd: "/w" }, ctx({ caller: fromRokid, workerAdvisor: "off" })))).toEqual({ hooks: { PreToolUse: guard } });
     expect(settings(plan({ role: "project", name: "inkframe", cwd: "/w" }, ctx({ caller: fromMain })))).toEqual({
       hooks: { PreToolUse: guard, Stop: [{ hooks: [{ type: "command", command: "'/bin/herdr-tree' stop-guard" }] }] },
     });
+  });
+});
+
+describe("the worker advisor", () => {
+  const advisorOf = (p: { hc: string[] }) => JSON.parse(after(claudeArgs(p.hc), "--settings")).advisorModel;
+  const worker = (o: Partial<StartContext> = {}) => plan({ role: "worker", name: "w1", cwd: "/w" }, ctx({ caller: fromRokid, ...o }));
+
+  test("workers get the Opus advisor by default, through the advisorModel setting", () => {
+    expect(advisorOf(worker())).toBe("opus");
+    expect(claudeArgs(worker().hc)).not.toContain("--advisor");
+  });
+
+  test("main and coordinators get no advisor", () => {
+    expect(advisorOf(plan({ role: "root", name: "main", cwd: "/w" }, ctx({ live: [], liveNames: [], workerAdvisor: "opus" })))).toBeUndefined();
+    expect(advisorOf(plan({ role: "project", name: "inkframe", cwd: "/w" }, ctx({ caller: fromMain, workerAdvisor: "opus" })))).toBeUndefined();
+  });
+
+  test("config workerAdvisor names the advisor; a falsy value or off turns it off", () => {
+    expect(advisorOf(worker({ workerAdvisor: "fable" }))).toBe("fable");
+    for (const off of ["off", "", null, false] as const) expect(advisorOf(worker({ workerAdvisor: off }))).toBeUndefined();
+  });
+
+  test("a resumed worker gets the advisor too", () => {
+    const record = { name: "w1", role: "worker" as const, project: "rokid", cwd: "/w", sid: "sid-w1" };
+    const p = plan({ name: "w1", resume: true }, ctx({ caller: fromRokid, records: { w1: record } }));
+    expect(after(claudeArgs(p.hc), "--resume")).toBe("sid-w1");
+    expect(advisorOf(p)).toBe("opus");
+  });
+
+  test("an advisor weaker than the worker's model is left off, with a note", () => {
+    const opusWorker = { ...models, worker: { ...models.worker, model: "claude-opus-5-5" } };
+    const weaker = worker({ models: opusWorker, workerAdvisor: "sonnet" });
+    expect(advisorOf(weaker)).toBeUndefined();
+    expect(weaker.notes.join(" ")).toMatch(/sonnet.*less capable.*claude-opus-5-5/);
+    expect(advisorOf(worker({ models: opusWorker }))).toBe("opus");
+    expect(worker().notes).toEqual([]);
+    const haikuWorker = { ...models, worker: { ...models.worker, model: "claude-haiku-5-5" } };
+    expect(advisorOf(worker({ models: haikuWorker, workerAdvisor: "claude-sonnet-5-5" }))).toBe("claude-sonnet-5-5");
+  });
+
+  test("names it can't rank pass through: Claude Code checks them itself", () => {
+    expect(advisorOf(worker({ workerAdvisor: "some-new-model" }))).toBe("some-new-model");
+    const custom = { ...models, worker: { ...models.worker, model: "custom-model" } };
+    expect(advisorOf(worker({ models: custom }))).toBe("opus");
   });
 });
 
