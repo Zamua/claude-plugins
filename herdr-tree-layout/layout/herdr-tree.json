@@ -31,7 +31,7 @@
       "type": "stack",
       "active": "agents",
       "size": {
-        "px": 290
+        "px": 300
       },
       "min": 240,
       "max": 480,
