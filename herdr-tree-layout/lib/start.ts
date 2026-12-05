@@ -73,7 +73,7 @@ export interface Plan {
   renames: { command: string; args: { id: string; name: string } }[];
 }
 
-export const DEFAULT_PROJECTS_ROOT = "~/workspace/macbook";
+export const DEFAULT_PROJECTS_ROOT = "~/projects";
 
 export const NAME = /^[a-z0-9][a-z0-9-]{0,31}$/;
 

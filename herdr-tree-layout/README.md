@@ -77,10 +77,18 @@ loaded from `pluginDirs` or installed. Notes: `docs/mcp-events-research.md`.
 ```
 
 A coordinator started without `--cwd` works in its own folder, `<projectsRoot>/<name>`, created if
-missing. `projectsRoot` defaults to `~/workspace/macbook`; an explicit `--cwd` wins.
+missing. `projectsRoot` defaults to `~/projects`; an explicit `--cwd` wins. The project folder is a
+container, and the role prompts tell sessions to keep it that way:
+
+```
+~/projects/<name>/
+  <repo>/              the project's repositories and shared clones; workers start here
+  worktrees/<name>/    git worktrees
+  local/               local-only material: screenshots, notes, scratch
+```
 
 ```json
-{ "projectsRoot": "~/workspace/macbook" }
+{ "projectsRoot": "~/projects" }
 ```
 
 ## The `herdr-tree` command

@@ -27,8 +27,9 @@ When you hand something off, tell the person in one line and stay available.
 
 - Start a coordinator for a new project:
   `{{cli}} start project <name> --brief "<brief>"`.
-  The name is the project's: short, lowercase, dashes. Its folder is `~/workspace/macbook/<name>`
-  (config `projectsRoot`), created if missing; pass `--cwd <dir>` only for a project that already lives elsewhere. The brief is its first prompt, so make it
+  The name is the project's: short, lowercase, dashes. Its folder is `~/projects/<name>` (config
+  `projectsRoot`), created if missing: a container: the project's repositories (and any shared clones) as folders inside it, `worktrees/<name>` for git worktrees, and `local/` for local-only material such as screenshots, notes and scratch. Nothing goes at the top of `~/projects`. Pass
+  `--cwd <dir>` only for a project that already lives elsewhere. The brief is its first prompt, so make it
   complete: the goal in one line, the decisions already made, the pointers it needs (repositories,
   documents, issues, links), and its stop points: decisions that need the person, and anything
   published as the person, such as messages, comments, merges or deploys.

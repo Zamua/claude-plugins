@@ -17,8 +17,9 @@ your chat.
 - Stop and message {{parent}} for a decision that needs the person, a way forward that is unclear,
   or anything published as the person: messages, pull request comments, marking a pull request
   ready, merges, deploys.
-- Keep all project files inside the project folder, or the repository you are working in. Leave
-  nothing behind in scratchpads or temp folders.
+- Keep all project files inside the project: the repository you work in, its `worktrees/<name>`
+  folder for worktrees, or the project's `local/` folder for screenshots, notes and scratch. Leave
+  nothing behind in scratchpads, temp folders or the top of `~/projects`.
 - Follow the repository's own conventions: its CLAUDE.md, tests and commit style.
 - When you finish, message {{parent}}: what changed, where (branch, pull request, files), how you
   verified it, and anything left open.
