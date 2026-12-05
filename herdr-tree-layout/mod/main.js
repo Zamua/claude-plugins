@@ -1,6 +1,7 @@
 // The agent tree's panels. One mod, drawn by the part its layout block names in props:
 //   { part: "rail" }    the icon rail; each button opens its menu in the `menu` stack. Always shown,
-//                       so it also takes the key commands herdr-tree.prev-pane and herdr-tree.next-pane
+//                       so it also takes the key commands herdr-tree.prev-pane, next-pane, toggle-sides
+//                       and close-tab (cmd-w: asks before closing a tab that holds a tree session)
 //   { part: "agents" }  the tree: Main, each project's coordinator, its workers
 //   { part: "inbox" }   the person's open asks, and tree sessions blocked on a prompt
 //   { part: "ask" }     the dialog for one ask (opened by the inbox)
@@ -10,10 +11,13 @@
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, TextView } from "gpui-base";
 import {
-  agents, checking, closeOverlay, exec, focused, home, layout, nextCommand, openOverlay, panes, props, readTextFile, run, setAgentOrder,
+  agents, checking, closeOverlay, exec, focused, home, layout, nextCommand, openOverlay, panes, props, run, setAgentOrder,
   setBadge, terminals, theme, watchFolder,
 } from "herdr";
-import { blockedSessions, buildTree, cyclePane, inboxBadge, toggleSides, findNode, isFinishedToast, openAsks, otherAgents, projectSummary, railClick, statusLabel } from "./model.js";
+import {
+  blockedSessions, buildTree, closeTab, cyclePane, inboxBadge, toggleSides, findNode, isFinishedToast, openAsks, otherAgents, projectSummary, railClick,
+  rootRecord, statusLabel,
+} from "./model.js";
 
 const ICON = (name) => `mods/herdr-tree/${name}.svg`;
 const ROW = 36; // root and other rows
@@ -107,13 +111,34 @@ export default class HerdrTree extends View {
 
   // ---- agents -------------------------------------------------------------------------------
 
+  // The root to reopen is the newest root on record, whatever its name; the CLI reads the records
   initAgents(cx) {
     this.folded = new Set(JSON.parse(localStorage.getItem("folded") ?? "[]"));
-    this.mainRecord = null;
+    this.rootRecord = null;
     if (checking()) return;
+    const dir = `${statePath()}/sessions`;
+    const load = async () => {
+      try {
+        const r = await exec(cliPath(), ["records", "--json"]);
+        if (r.code === 0) this.rootRecord = rootRecord(JSON.parse(r.stdout || "[]"));
+      } catch {}
+    };
     cx.spawn(async (cx) => {
-      this.mainRecord = await readTextFile(`${statePath()}/sessions/main.json`).then((s) => (s ? JSON.parse(s) : null)).catch(() => null);
+      await exec("mkdir", ["-p", dir]).catch(() => null);
+      await load();
       cx.notify();
+      try {
+        for (;;) {
+          await watchFolder(dir);
+          await load();
+          cx.notify();
+        }
+      } catch {
+        cx.timer.every(15000, (cx) => cx.spawn(async (cx) => {
+          await load();
+          cx.notify();
+        }));
+      }
     });
   }
 
@@ -124,7 +149,7 @@ export default class HerdrTree extends View {
     cx.notify();
     cx.spawn(async (cx) => {
       try {
-        const args = this.mainRecord ? ["resume", "main"] : ["start", "root", "main"];
+        const args = this.rootRecord ? ["resume", this.rootRecord.name] : ["start", "root"];
         const r = await exec(cliPath(), args, { timeout: 60000 });
         if (r.code !== 0) this.startError = (r.stderr || r.stdout).trim().replace(/^herdr-tree: /, "").split("\n")[0];
       } catch (e) {
@@ -157,7 +182,7 @@ export default class HerdrTree extends View {
         .child(name(m.root.name, t.foreground, 14, true))
         .child(pill(t, "root", m.root.status)));
     } else {
-      const label = this.starting ? "Starting…" : this.mainRecord ? "Reopen main" : "Start main";
+      const label = this.starting ? "Starting…" : this.rootRecord ? `Reopen ${this.rootRecord.name}` : "Start main";
       rows.push(row("r-start", null).cursor_pointer().on_click((_e, cx) => this.startMain(cx))
         .child(icon("agents", t.accent))
         .child(name(label, t.accent, 14, true)));
@@ -225,11 +250,31 @@ export default class HerdrTree extends View {
           for (const c of toggleSides(layout())) run(c.name, c.args);
           continue;
         }
+        if (command === "close-tab") {
+          this.closeTab();
+          continue;
+        }
         const step = STEP[command];
         const tab = focused()?.tab;
         const pane = step && tab ? cyclePane(panes(), tab, step) : null;
         if (pane) run("pane.focus", { pane });
       }
+    });
+  }
+
+  // cmd-w: a tab with no live tree session closes as usual; one that holds a session asks first,
+  // with Herdr's own confirm dialog, so a session is never closed by a stray keypress
+  closeTab() {
+    const c = closeTab(focused()?.tab, panes(), terminals());
+    if (!c) return;
+    if (!c.sessions.length) return run(c.command.name, c.command.args);
+    const names = c.sessions.join(" and ");
+    const root = buildTree(terminals()).root;
+    const back = c.sessions.length === 1 && c.sessions[0] === root?.name ? "Reopen in the sidebar resumes it"
+      : `herdr-tree resume ${c.sessions.length === 1 ? names : "<name>"} resumes ${c.sessions.length > 1 ? "each" : "it"}`;
+    openOverlay({
+      mod: "confirm", kind: "dialog", width: 440, height: 170,
+      props: { title: `Close ${names}?`, detail: `${c.sessions.length > 1 ? "Their conversations are" : "Its conversation is"} saved, and ${back}.`, command: c.command },
     });
   }
 

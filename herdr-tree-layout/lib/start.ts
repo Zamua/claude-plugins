@@ -171,10 +171,20 @@ function eventsLaunch(name: string, ctx: StartContext, who: { role: Role; projec
 // start with no record of its own resumes the newest root record. `fresh` (--new) starts a new one.
 export function resolveStart(
   req: { role: Role; name?: string; fresh?: boolean },
-  _records: { [name: string]: Record },
-  _hasTranscript: (sid: string) => boolean,
+  records: { [name: string]: Record },
+  hasTranscript: (sid: string) => boolean,
 ): { name: string; resume: boolean } {
-  return { name: req.name ?? (req.role === "root" ? "main" : ""), resume: false };
+  const fallback = req.name ?? (req.role === "root" ? "main" : "");
+  if (req.fresh) return { name: fallback, resume: false };
+  const when = (r: Record) => Date.parse(r.started ?? "") || 0;
+  const own = req.name ? records[req.name] : undefined;
+  const newestRoot = Object.values(records).filter((r) => r?.role === "root").sort((a, b) => when(b) - when(a))[0];
+  const record = own ?? (req.role === "root" ? newestRoot : undefined);
+  if (!record) return { name: fallback, resume: false };
+  if (record.role !== req.role) {
+    throw new Error(`${record.name} is a ${record.role}, not a ${req.role}: pick another name, or --new to replace it.`);
+  }
+  return hasTranscript(record.sid) ? { name: record.name, resume: true } : { name: fallback, resume: false };
 }
 
 export function plan(req: StartRequest, ctx: StartContext): Plan {
@@ -231,7 +241,7 @@ export function plan(req: StartRequest, ctx: StartContext): Plan {
     "--append-system-prompt", prompt,
     "--settings", JSON.stringify(settings),
     ...(events?.claude ?? []),
-    ...(req.brief && !record ? [req.brief] : events && !events.isWatching(cwd) ? [events.first] : []),
+    ...(req.brief ? [req.brief] : events && !events.isWatching(cwd) ? [events.first] : []),
   ];
   const hc = [
     "run", "--bg", "--json", "--no-parent", "--no-notify", "--keep", "--name", name, "--cwd", cwd,
@@ -242,6 +252,6 @@ export function plan(req: StartRequest, ctx: StartContext): Plan {
 }
 
 // A record as the CLI writes it: the plan's record and when it started
-export function recordFile(record: Record, _now: Date): string {
-  return `${JSON.stringify(record, null, 2)}\n`;
+export function recordFile(record: Record, now: Date): string {
+  return `${JSON.stringify({ ...record, started: now.toISOString() }, null, 2)}\n`;
 }

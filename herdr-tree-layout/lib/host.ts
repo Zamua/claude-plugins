@@ -16,6 +16,8 @@ export const paths = {
   cli: process.env.HERDR_TREE_CLI ?? join(import.meta.dir, "..", "bin", "herdr-tree"),
   hc: process.env.HC_BIN ?? local("hc"),
   app: process.env.HERDR_APP_BIN ?? local("herdr-app"),
+  // Claude Code's transcripts, one folder per working folder
+  transcripts: join(process.env.CLAUDE_CONFIG_DIR ?? join(HOME, ".claude"), "projects"),
 };
 export const asksDir = () => join(paths.state, "asks");
 export const recordsDir = () => join(paths.state, "sessions");

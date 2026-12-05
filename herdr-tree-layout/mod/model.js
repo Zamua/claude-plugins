@@ -124,11 +124,17 @@ export function projectSummary(p) {
 }
 
 // The root to reopen: the newest root record by when it last started, whatever its name; null if none
-export function rootRecord(_records) {
-  return null;
+export function rootRecord(records) {
+  const when = (r) => Date.parse(r.started) || 0;
+  return (Array.isArray(records) ? records : [])
+    .filter((r) => r && typeof r === "object" && r.role === "root" && r.name)
+    .reduce((best, r) => (!best || when(r) > when(best) ? r : best), null);
 }
 
 // cmd-w: the command that closes `tab`, and the live tree sessions in it the person must confirm first
-export function closeTab(_tab, _panes, _terminals) {
-  return { command: null, sessions: null };
+export function closeTab(tab, panes, terminals) {
+  if (!tab) return null;
+  const inTab = new Set((panes ?? []).filter((p) => p?.tab === tab && p.terminal).map((p) => p.terminal));
+  const sessions = buildTree(terminals ?? []).sessions.filter((s) => inTab.has(s.address)).map((s) => s.name);
+  return { command: { name: "tab.close", args: sessions.length ? { id: tab, confirmed: true } : { id: tab } }, sessions };
 }

@@ -11,18 +11,22 @@ import { decide, hookOutput } from "../lib/guard";
 import { stopGuard } from "../lib/stop";
 import { app, asksDir, hc, live, paths, recordsDir, run } from "../lib/host";
 import { isWatching } from "../lib/watches";
-import { plan, type Caller, type Model, type Record } from "../lib/start";
+import { plan, recordFile, resolveStart, type Caller, type Model, type Record } from "../lib/start";
+import { findTranscripts, placeTranscript } from "../lib/transcripts";
 import { ROLES, type Role, type Session } from "../lib/tree";
 
 const USAGE = `herdr-tree: the agent tree in Herdr
 
-  start root [main]                       the person starts Main, the root
-  start project <name> [--cwd <dir>] [--brief <text>]
+  start root [name] [--new]               the person starts the root: resumes the newest root on record
+                                          (whatever its name), else starts main
+  start project <name> [--cwd <dir>] [--brief <text>] [--new]
                                           Main starts a project coordinator
-  start worker <name> --cwd <dir> [--project <p>] [--brief <text>]
+  start worker <name> --cwd <dir> [--project <p>] [--brief <text>] [--new]
                                           a coordinator starts a worker in its project
+                                          start resumes a name on record with a transcript; --new starts afresh
   resume <name>                           start a closed session again with its conversation
   ls [--json]                             the live tree
+  records [--json]                        every session on record, live or not
   ask <title> [--detail <text>] [--option <text>]... [--recommend <n>] [--link <url>]...
                                           raise an ask in the person's inbox (Main and coordinators)
   asks [--all] [--json]                   the inbox
@@ -85,17 +89,31 @@ async function adopted(ids: string[], ms = 8000) {
   }
 }
 
-async function start(positionals: string[], values: any, resume: boolean) {
-  const [role, nameArg] = resume ? [undefined, positionals[0]] : positionals;
-  if (!resume && !ROLES.includes(role as Role)) throw new Error("start takes a role: root, project or worker.");
-  const name = nameArg ?? (role === "root" ? "main" : "");
-  if (!name) throw new Error(`Give the ${role}'s name.`);
+async function start(positionals: string[], values: any, resumeCmd: boolean) {
+  const [role, nameArg] = resumeCmd ? [undefined, positionals[0]] : positionals;
+  if (!resumeCmd && !ROLES.includes(role as Role)) throw new Error("start takes a role: root, project or worker.");
+  const known = await records();
+  const has = new Set<string>();
+  // Only the records start could resume: the one named, and the roots for a root
+  const candidates = Object.values(known).filter((r) => r?.sid && (r.name === nameArg || (role === "root" && r.role === "root")));
+  for (const r of candidates) if ((await findTranscripts(paths.transcripts, r.sid)).length) has.add(r.sid);
+  const { name, resume } = resumeCmd ? { name: nameArg ?? "", resume: true }
+    : resolveStart({ role: role as Role, name: nameArg, fresh: values.new }, known, (sid) => has.has(sid));
+  if (!name) throw new Error(resumeCmd ? "Give the session's name." : `Give the ${role}'s name.`);
+  // Put the newest transcript where Claude Code looks for it: under the recorded cwd's folder
+  const record = resume ? known[name] : undefined;
+  if (record) {
+    const { found, copies } = await placeTranscript(paths.transcripts, record.sid, record.cwd, new Date().toISOString().replace(/[:.]/g, "-"));
+    if (!found.length) throw new Error(`No transcript of ${name} (${record.sid}) in ${paths.transcripts}: start it afresh with --new.`);
+    const kept = copies.filter((c) => c.to.endsWith(".bak")).length;
+    if (copies.length) console.error(`Copied ${name}'s newest transcript under ${record.cwd}${kept ? ", keeping a .bak of what it replaced" : ""}.`);
+  }
   const tree = await live();
   const prompts = Object.fromEntries(await Promise.all(ROLES.map(async (r) => [r, await readFile(join(paths.roles, `${r}.md`), "utf8")]))) as { [r in Role]: string };
   const p = plan(
     { role: role as Role, name, project: values.project, cwd: values.cwd ?? (role === "root" ? paths.home : role === "project" ? undefined : process.cwd()), brief: values.brief, resume },
     {
-      caller: caller(), live: tree.sessions, liveNames: tree.names, liveSpaces: tree.spaces, liveTabs: tree.tabs, models: await models(), prompts, records: await records(),
+      caller: caller(), live: tree.sessions, liveNames: tree.names, liveSpaces: tree.spaces, liveTabs: tree.tabs, models: await models(), prompts, records: known,
       cli: paths.cli, home: paths.home, stateHome: process.env.HERDR_TREE_HOME, stateDir: paths.state, isWatching, projectsRoot: (await readJson(paths.config))?.projectsRoot, ...(await deliveryConfig()),
       newId: (kind) => `${kind}${hex()}`, uuid: () => crypto.randomUUID(),
     },
@@ -107,7 +125,7 @@ async function start(positionals: string[], values: any, resume: boolean) {
   }
   const started = await hc(p.hc);
   await mkdir(recordsDir(), { recursive: true });
-  await writeFile(join(recordsDir(), `${p.record.name}.json`), `${JSON.stringify({ ...p.record, started: new Date().toISOString() }, null, 2)}\n`);
+  await writeFile(join(recordsDir(), `${p.record.name}.json`), recordFile(p.record, new Date()));
   // Herdr adopts the new terminal's space and tab a moment after it starts; a rename before then is lost
   await adopted(p.renames.map((r) => r.args.id));
   for (const r of p.renames) await app(r.command, r.args);
@@ -159,6 +177,7 @@ async function main() {
       detail: { type: "string" }, option: { type: "string", multiple: true }, recommend: { type: "string" },
       link: { type: "string", multiple: true }, all: { type: "boolean" }, json: { type: "boolean" },
       name: { type: "string" }, role: { type: "string" }, parent: { type: "string" }, home: { type: "string" },
+      new: { type: "boolean" },
     },
   });
 
@@ -167,6 +186,11 @@ async function main() {
       return start(positionals, values, false);
     case "resume":
       return start(positionals, values, true);
+    case "records": {
+      const list = Object.values(await records());
+      if (values.json) return console.log(JSON.stringify(list, null, 2));
+      return console.log(list.map((r) => `${r.name.padEnd(20)}  ${r.role.padEnd(8)}  ${r.started ?? ""}  ${r.cwd}`).join("\n") || "No sessions on record.");
+    }
     case "ls": {
       const { sessions } = await live();
       return console.log(values.json ? JSON.stringify(sessions, null, 2) : lsText(sessions));

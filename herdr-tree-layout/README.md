@@ -48,6 +48,7 @@ left as it was, and `--remove` takes the section out):
 | `cmd-shift-[` / `cmd-shift-]` | previous / next tab |
 | `cmd-alt-[` / `cmd-alt-]` | up / down the agent tree |
 | `cmd-b` | hide or show the tree and the inbox together; the rail stays |
+| `cmd-w` | close the tab; one holding a live tree session asks first |
 
 ## Models and permissions
 
@@ -87,11 +88,12 @@ missing. `projectsRoot` defaults to `~/workspace/macbook`; an explicit `--cwd` w
 Sessions use it themselves; their role prompts (`roles/`) say how.
 
 ```
-herdr-tree start root [main]                         the person starts Main
+herdr-tree start root [name]                         the person starts Main, or resumes the newest root
 herdr-tree start project <name> [--cwd] --brief      Main starts a coordinator
 herdr-tree start worker <name> --cwd <dir> --brief   a coordinator starts a worker
 herdr-tree resume <name>                             reopen a closed session with its conversation
 herdr-tree ls                                        the live tree
+herdr-tree records                                   every session on record, live or not
 herdr-tree ask <title> --option ... --recommend <n>  raise an ask (Main and coordinators)
 herdr-tree asks | answer <id> <text> | close <id>    the inbox
 herdr-tree mcp                                       a session's MCP server (started by Claude Code)
@@ -100,6 +102,13 @@ herdr-tree mcp                                       a session's MCP server (sta
 Each session is a herdr-core terminal labelled `tree.role`, `tree.name`, `tree.project` and
 `tree.parent`, in a Herdr space per project and a tab per session. Asks and launch records live in
 `~/.local/state/herdr-tree/`.
+
+A closed session comes back with its conversation. `start` with a name on record whose transcript
+still exists resumes it, and `start root` resumes the newest root on record, whatever its name; `--new`
+starts a fresh conversation instead. The sidebar's **Reopen** does the same for the root. Each record
+keeps the session's id, folder, space and tab. Claude Code files transcripts by working folder, so
+when a session's newest transcript sits under another folder's key (after a move), resume copies it
+under the recorded folder first, keeping a `.bak` of whatever it replaces.
 
 ## Layout
 
