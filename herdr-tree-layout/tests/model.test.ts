@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { blockedSessions, buildTree, cyclePane, inboxBadge, findNode, isFinishedToast, openAsks, otherAgents, railClick, rollup, toggleSides, statusOf, statusLabel, projectSummary, rootRecord, closeTab } from "../mod/model.js";
+import { blockedSessions, buildTree, cyclePane, inboxBadge, findNode, isFinishedToast, openAsks, otherAgents, railClick, rollup, toggleSides, statusOf, statusLabel, projectSummary, rootRecord, closeTab, treeRows } from "../mod/model.js";
 
 const term = (address: string, labels: Record<string, string>, o: any = {}) => ({ address, name: labels["tree.name"] ?? null, state: "live", status: "idle", created_ms: 1, labels, ...o });
 const root = (name: string, o: any = {}) => term(`t-${name}`, { "tree.role": "root", "tree.name": name, "tree.project": "main", "tree.parent": "" }, o);
@@ -263,5 +263,37 @@ describe("cmd-w", () => {
 
   test("no tab, nothing to close", () => {
     expect(closeTab(null, panes, terms)).toBeNull();
+  });
+});
+
+describe("the sidebar's rows and guides", () => {
+  const tree = () => buildTree([
+    root("main"),
+    lead("alpha"), worker("a1", "alpha"), worker("a2", "alpha"),
+    lead("beta"), worker("b1", "beta"),
+  ]);
+  const shape = (rows: any[]) => rows.map((r) => [r.kind, (r.session ?? r.project)?.name ?? null, r.lines.join(""), r.stem]);
+
+  test("projects nest under main, workers under their project, the line from main runs on past earlier projects", () => {
+    expect(shape(treeRows(tree(), () => true))).toEqual([
+      ["root", "main", "", true],
+      ["gap", null, "│", false],
+      ["project", "alpha", "├", true],
+      ["worker", "a1", "│├", false],
+      ["worker", "a2", "│└", false],
+      ["gap", null, "│", false],
+      ["project", "beta", "└", true],
+      ["worker", "b1", " └", false],
+    ]);
+  });
+
+  test("a folded project shows no workers and no stem", () => {
+    expect(shape(treeRows(tree(), (name: string) => name !== "beta")).slice(-1)).toEqual([["project", "beta", "└", false]]);
+  });
+
+  test("main with no projects has no stem, and with no root the start row still heads the tree", () => {
+    expect(shape(treeRows(buildTree([root("main")]), () => true))).toEqual([["root", "main", "", false]]);
+    const rows = treeRows(buildTree([lead("alpha")]), () => true);
+    expect(shape(rows)).toEqual([["root", null, "", true], ["gap", null, "│", false], ["project", "alpha", "└", false]]);
   });
 });
