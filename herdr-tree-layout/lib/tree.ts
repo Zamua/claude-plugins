@@ -28,7 +28,7 @@ export function sessionOf(t: any): Session | null {
     parent: l["tree.parent"] ?? "",
     space: l["herdr.space"] ?? "",
     tab: l["herdr.tab"] ?? "",
-    status: t.status ?? "idle",
+    status: (typeof t.status === "object" ? t.status?.state : t.status) ?? "idle",
     created: t.created_ms ?? 0,
   };
 }
