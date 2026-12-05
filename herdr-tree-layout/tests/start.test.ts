@@ -356,3 +356,30 @@ describe("the live tree", () => {
     expect(newest([rokid], "project", "other")).toBeNull();
   });
 });
+
+describe("project folders", () => {
+  test("a project started without --cwd gets its own folder under ~/workspace/macbook, created", () => {
+    const p = plan({ role: "project", name: "inkframe", brief: "b" }, ctx({ caller: fromMain }));
+    expect(after(p.hc, "--cwd")).toBe("/h/workspace/macbook/inkframe");
+    expect(p.record.cwd).toBe("/h/workspace/macbook/inkframe");
+    expect(p.dirs).toEqual(["/h/workspace/macbook/inkframe"]);
+  });
+
+  test("config projectsRoot moves that folder, with ~ for home", () => {
+    expect(plan({ role: "project", name: "inkframe" }, ctx({ caller: fromMain, projectsRoot: "~/proj" })).record.cwd).toBe("/h/proj/inkframe");
+    expect(plan({ role: "project", name: "inkframe" }, ctx({ caller: fromMain, projectsRoot: "/srv/p/" })).record.cwd).toBe("/srv/p/inkframe");
+  });
+
+  test("an explicit --cwd wins and nothing is created", () => {
+    const p = plan({ role: "project", name: "inkframe", cwd: "/w/inkframe" }, ctx({ caller: fromMain }));
+    expect(p.record.cwd).toBe("/w/inkframe");
+    expect(p.dirs).toEqual([]);
+  });
+
+  test("a resumed project keeps its recorded folder", () => {
+    const records = { inkframe: { name: "inkframe", role: "project" as const, project: "inkframe", cwd: "/old/inkframe", sid: "s1" } };
+    const p = plan({ name: "inkframe", resume: true }, ctx({ caller: fromMain, records }));
+    expect(p.record.cwd).toBe("/old/inkframe");
+    expect(p.dirs).toEqual([]);
+  });
+});

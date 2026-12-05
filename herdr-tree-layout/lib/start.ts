@@ -50,6 +50,8 @@ export interface StartContext {
   // MCP_EVENTS_STATE folder and working folder
   isWatching?: (state: string, cwd: string) => boolean;
   pluginDirs?: string[];
+  // Where new projects get their folder when started without --cwd (config `projectsRoot`)
+  projectsRoot?: string;
   newId: (kind: "sp" | "tb", key: string) => string;
   uuid: () => string;
 }
@@ -57,6 +59,8 @@ export interface StartContext {
 export interface Plan {
   hc: string[];
   files: { path: string; content: string }[];
+  // Folders to create before the session starts
+  dirs: string[];
   record: Record;
   renames: { command: string; args: { id: string; name: string } }[];
 }
@@ -209,5 +213,5 @@ export function plan(req: StartRequest, ctx: StartContext): Plan {
     ...Object.entries(labels).flatMap(([k, v]) => ["--label", `${k}=${v}`]),
     "--", "env", ...Object.entries({ ...env, ...events?.env }).map(([k, v]) => `${k}=${v}`), ...claude,
   ];
-  return { hc, files: events?.files ?? [], record: { name, role, project, cwd, sid }, renames };
+  return { hc, files: events?.files ?? [], dirs: [], record: { name, role, project, cwd, sid }, renames };
 }
