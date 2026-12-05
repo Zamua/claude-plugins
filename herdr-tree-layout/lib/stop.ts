@@ -40,6 +40,8 @@ export function turnOf(entries: any[]): Turn {
   const tools: Turn["tools"] = [];
   let texts: string[] = [];
   for (const e of turn) {
+    // The final text is the last reply: a tool call or anything the session was sent starts a new one
+    if (e?.type === "user") texts = [];
     if (e?.type !== "assistant") continue;
     for (const b of blocks(e)) {
       if (b?.type === "tool_use") {
@@ -48,7 +50,8 @@ export function turnOf(entries: any[]): Turn {
       } else if (b?.type === "text" && typeof b.text === "string") texts.push(b.text);
     }
   }
-  const reminded = turn.some((e) => JSON.stringify(e).includes(MARKER));
+  // Only what the session was shown counts: api-request-* entries are copies of request content
+  const reminded = turn.some((e) => !String(e?.type ?? "").startsWith("api-request") && JSON.stringify(e).includes(MARKER));
   return { text: texts.join("\n\n"), tools, reminded };
 }
 
