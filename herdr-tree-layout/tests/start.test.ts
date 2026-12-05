@@ -359,11 +359,11 @@ describe("the live tree", () => {
 });
 
 describe("project folders", () => {
-  test("a project started without --cwd gets its own folder under ~/workspace/macbook, created", () => {
+  test("a project started without --cwd gets its own folder under ~/projects, created", () => {
     const p = plan({ role: "project", name: "inkframe", brief: "b" }, ctx({ caller: fromMain }));
-    expect(after(p.hc, "--cwd")).toBe("/h/workspace/macbook/inkframe");
-    expect(p.record.cwd).toBe("/h/workspace/macbook/inkframe");
-    expect(p.dirs).toEqual(["/h/workspace/macbook/inkframe"]);
+    expect(after(p.hc, "--cwd")).toBe("/h/projects/inkframe");
+    expect(p.record.cwd).toBe("/h/projects/inkframe");
+    expect(p.dirs).toEqual(["/h/projects/inkframe"]);
   });
 
   test("config projectsRoot moves that folder, with ~ for home", () => {
