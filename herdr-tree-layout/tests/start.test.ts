@@ -190,6 +190,57 @@ describe("names, models and prompts", () => {
   });
 });
 
+describe("answers as MCP events", () => {
+  const events = { delivery: "mcp-events", stateDir: "/state", stateHome: "/state" };
+  const glasses = () => plan({ role: "project", name: "glasses", cwd: "/w" }, ctx({ caller: fromMain, ...events }));
+
+  test("hc-send, the default, launches as before", () => {
+    const p = plan({ role: "project", name: "glasses", cwd: "/w" }, ctx({ caller: fromMain }));
+    expect(p.files).toEqual([]);
+    expect(claudeArgs(p.hc)).not.toContain("--mcp-config");
+    expect(Object.keys(envOf(p.hc)).filter((k) => k.startsWith("MCP_EVENTS"))).toEqual([]);
+  });
+
+  test("a coordinator gets its own herdr-tree MCP server, knowing who it serves", () => {
+    const p = glasses();
+    expect(p.files.map((f) => f.path)).toEqual(["/state/mcp/glasses.json"]);
+    expect(JSON.parse(p.files[0].content)).toEqual({
+      mcpServers: {
+        "herdr-tree": {
+          command: "/bin/herdr-tree", args: ["mcp"],
+          env: { TREE_NAME: "glasses", TREE_ROLE: "project", TREE_PROJECT: "glasses", TREE_PARENT: "main", HERDR_TREE_HOME: "/state" },
+        },
+      },
+    });
+    expect(after(claudeArgs(p.hc), "--mcp-config")).toBe("/state/mcp/glasses.json");
+  });
+
+  test("the events polyfill is pointed at that server alone, with state and wakes of the session's own", () => {
+    expect(envOf(glasses().hc)).toMatchObject({
+      MCP_EVENTS_CONFIG: "/state/mcp/glasses.json", MCP_EVENTS_SERVERS: "herdr-tree",
+      MCP_EVENTS_STATE: "/state/mcp-events/glasses", MCP_EVENTS_WAKE_GAP_S: "0",
+    });
+  });
+
+  test("the role prompt says to watch ask.answered at start", () => {
+    const prompt = after(claudeArgs(glasses().hc), "--append-system-prompt");
+    expect(prompt.startsWith("coordinator glasses of glasses under main")).toBe(true);
+    expect(prompt).toContain("watch_event");
+    expect(prompt).toContain("ask.answered");
+  });
+
+  test("plugin folders from config are loaded", () => {
+    const c = claudeArgs(plan({ role: "root", name: "main", cwd: "/w" }, ctx({ live: [], liveNames: [], ...events, pluginDirs: ["/scratch/mod"] })).hc);
+    expect(after(c, "--plugin-dir")).toBe("/scratch/mod");
+  });
+
+  test("workers, who raise no asks, launch as before", () => {
+    const p = plan({ role: "worker", name: "w1", cwd: "/w" }, ctx({ caller: fromRokid, ...events }));
+    expect(p.files).toEqual([]);
+    expect(claudeArgs(p.hc)).not.toContain("--mcp-config");
+  });
+});
+
 describe("resuming", () => {
   const record = { name: "main", role: "root" as const, project: "main", cwd: "/w/old", sid: "old-sid" };
 

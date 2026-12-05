@@ -42,12 +42,18 @@ export interface StartContext {
   cli: string;
   home: string;
   stateHome?: string;
+  // How answers reach the session (config `delivery`); hc-send, the default, adds nothing to the launch
+  delivery?: string;
+  // Where per-session files go (the state folder), and plugin folders to load (config `pluginDirs`)
+  stateDir?: string;
+  pluginDirs?: string[];
   newId: (kind: "sp" | "tb", key: string) => string;
   uuid: () => string;
 }
 
 export interface Plan {
   hc: string[];
+  files: { path: string; content: string }[];
   record: Record;
   renames: { command: string; args: { id: string; name: string } }[];
 }
@@ -138,5 +144,5 @@ export function plan(req: StartRequest, ctx: StartContext): Plan {
     ...Object.entries(labels).flatMap(([k, v]) => ["--label", `${k}=${v}`]),
     "--", "env", ...Object.entries(env).map(([k, v]) => `${k}=${v}`), ...claude,
   ];
-  return { hc, record: { name, role, project, cwd, sid }, renames };
+  return { hc, files: [], record: { name, role, project, cwd, sid }, renames };
 }

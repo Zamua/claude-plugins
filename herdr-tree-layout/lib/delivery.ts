@@ -31,6 +31,12 @@ export function hcSendDelivery(deps: { live: () => Promise<Session[]>; send: (ad
   };
 }
 
+// The answer is already in the asks folder, which each reader's herdr-tree MCP server (lib/mcp.ts)
+// reads and pushes as an ask.answered event: delivery only reports who will get it
+export function mcpEventsDelivery(deps: { live: () => Promise<Session[]> }): AnswerDelivery {
+  return { deliver: async () => [] };
+}
+
 // The adapter config names (`delivery` in config.json), hc-send when it names none
 export function deliveryFrom(config: { delivery?: string } | null, adapters: { [name: string]: () => AnswerDelivery }): AnswerDelivery {
   const name = config?.delivery ?? DEFAULT_DELIVERY;

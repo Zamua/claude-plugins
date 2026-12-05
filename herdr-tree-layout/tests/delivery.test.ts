@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { Ask } from "../lib/asks";
-import { deliveryFrom, hcSendDelivery, type AnswerDelivery } from "../lib/delivery";
+import { deliveryFrom, hcSendDelivery, mcpEventsDelivery, type AnswerDelivery } from "../lib/delivery";
 import type { Session } from "../lib/tree";
 
 const s = (address: string, name: string, role: Session["role"]): Session =>
@@ -52,6 +52,21 @@ describe("hc-send delivery", () => {
   test("a failed send is reported, and the others still go", async () => {
     const { delivery } = fake([s("t1", "main", "root"), s("t5", "rokid", "project")], ["t5"]);
     expect((await delivery.deliver(ask)).map((d) => d.delivered)).toEqual([false, true]);
+  });
+});
+
+describe("mcp-events delivery", () => {
+  test("sends nothing: each reader's server pushes the recorded answer; it reports who will get it", async () => {
+    const delivery = mcpEventsDelivery({ live: async () => [s("t1", "main", "root"), s("t5", "rokid", "project")] });
+    expect(await delivery.deliver(ask)).toEqual([
+      { name: "rokid", address: "t5", asker: true, delivered: true },
+      { name: "main", address: "t1", asker: false, delivered: true },
+    ]);
+  });
+
+  test("an asker that is gone is reported undelivered", async () => {
+    const delivery = mcpEventsDelivery({ live: async () => [s("t1", "main", "root")] });
+    expect((await delivery.deliver(ask)).map((d) => [d.name, d.delivered])).toEqual([["rokid", false], ["main", true]]);
   });
 });
 
