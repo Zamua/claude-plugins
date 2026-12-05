@@ -217,6 +217,11 @@ describe("the live tree", () => {
     });
   });
 
+  test("hc reports a live agent's status as an object; the session keeps its state word", () => {
+    expect(sessionOf(t({ "tree.role": "root", "tree.name": "m" }, { status: { app: "claude-code", msg: "x", state: "working" } }))?.status).toBe("working");
+    expect(sessionOf(t({ "tree.role": "root", "tree.name": "m" }, { status: null }))?.status).toBe("idle");
+  });
+
   test("unlabelled, unknown-role and finished terminals are not", () => {
     expect(sessionOf(t({}))).toBeNull();
     expect(sessionOf(t({ "tree.role": "boss" }))).toBeNull();
