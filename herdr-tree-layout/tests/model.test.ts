@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { blockedSessions, buildTree, cyclePane, inboxBadge, findNode, isFinishedToast, openAsks, otherAgents, railClick, rollup, toggleSides, statusOf, statusLabel, projectSummary } from "../mod/model.js";
+import { blockedSessions, buildTree, cyclePane, inboxBadge, findNode, isFinishedToast, openAsks, otherAgents, railClick, rollup, toggleSides, statusOf, statusLabel, projectSummary, rootRecord, closeTab } from "../mod/model.js";
 
 const term = (address: string, labels: Record<string, string>, o: any = {}) => ({ address, name: labels["tree.name"] ?? null, state: "live", status: "idle", created_ms: 1, labels, ...o });
 const root = (name: string, o: any = {}) => term(`t-${name}`, { "tree.role": "root", "tree.name": name, "tree.project": "main", "tree.parent": "" }, o);
@@ -213,5 +213,55 @@ describe("sidebar labels", () => {
     expect(projectSummary(p(["idle", "working", "working"]))).toBe("3 workers · 2 working");
     expect(projectSummary(p(["working", "blocked"]))).toBe("2 workers · 1 blocked · 1 working");
     expect(projectSummary(p(["done", "idle"]))).toBe("2 workers · 1 finished");
+  });
+});
+
+describe("reopening the root", () => {
+  test("the newest root record, whatever its name", () => {
+    const list = [
+      { name: "main", role: "root", started: "2026-12-05T10:00:00Z" },
+      { name: "macbook-d5", role: "root", started: "2026-12-05T17:13:55Z" },
+      { name: "rokid", role: "project", started: "2026-12-05T18:00:00Z" },
+    ];
+    expect(rootRecord(list)?.name).toBe("macbook-d5");
+  });
+
+  test("none without a root record, and junk is skipped", () => {
+    expect(rootRecord([{ name: "rokid", role: "project" }, null, "x"])).toBeNull();
+    expect(rootRecord([])).toBeNull();
+    expect(rootRecord(null)).toBeNull();
+  });
+
+  test("a root record with no start time still counts, behind dated ones", () => {
+    expect(rootRecord([{ name: "a", role: "root" }, { name: "b", role: "root", started: "2026-01-01T00:00:00Z" }])?.name).toBe("b");
+    expect(rootRecord([{ name: "a", role: "root" }])?.name).toBe("a");
+  });
+});
+
+describe("cmd-w", () => {
+  const panes = [
+    { pane: "p1", tab: "tb1", terminal: "t-main" },
+    { pane: "p2", tab: "tb1", terminal: "t-shell" },
+    { pane: "p3", tab: "tb2", terminal: "t-shell2" },
+    { pane: "p4", tab: "tb3", terminal: null, mod: "files" },
+  ];
+  const terms = [root("macbook-d5", { address: "t-main" }), term("t-shell", {}), term("t-shell2", {})];
+
+  test("a tab with no tree session closes as usual", () => {
+    expect(closeTab("tb2", panes, terms)).toEqual({ command: { name: "tab.close", args: { id: "tb2" } }, sessions: [] });
+    expect(closeTab("tb3", panes, terms)).toEqual({ command: { name: "tab.close", args: { id: "tb3" } }, sessions: [] });
+  });
+
+  test("a tab holding a live tree session names it, and closes confirmed once the person says so", () => {
+    expect(closeTab("tb1", panes, terms)).toEqual({ command: { name: "tab.close", args: { id: "tb1", confirmed: true } }, sessions: ["macbook-d5"] });
+  });
+
+  test("a finished tree session is not live: the tab closes as usual", () => {
+    const done = [root("macbook-d5", { address: "t-main", state: "finished" })];
+    expect(closeTab("tb1", panes, done).sessions).toEqual([]);
+  });
+
+  test("no tab, nothing to close", () => {
+    expect(closeTab(null, panes, terms)).toBeNull();
   });
 });

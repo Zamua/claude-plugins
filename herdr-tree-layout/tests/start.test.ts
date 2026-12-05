@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { plan, renderRole, type StartContext } from "../lib/start";
+import { plan, recordFile, renderRole, resolveStart, type StartContext } from "../lib/start";
 import { sessionOf, newest, type Session } from "../lib/tree";
 
 const models = {
@@ -411,5 +411,90 @@ describe("resuming into the recorded space", () => {
   test("a gone space falls back to a new one", () => {
     const p = resume({ liveSpaces: ["spother"], liveTabs: [] });
     expect(labels(p.hc)["herdr.space"]).toBe("sp-main-new");
+  });
+});
+
+describe("start resumes a session it already knows", () => {
+  const rec = (name: string, role: "root" | "project" | "worker", sid: string, started = "2026-12-05T10:00:00Z") =>
+    ({ name, role, project: role === "root" ? "main" : "p", cwd: "/w", sid, started });
+  const records = {
+    "macbook-d5": rec("macbook-d5", "root", "sid-d5", "2026-12-05T17:13:55Z"),
+    old: rec("old", "root", "sid-old", "2026-11-01T00:00:00Z"),
+    rokid: rec("rokid", "project", "sid-rokid"),
+    gone: rec("gone", "worker", "sid-gone"),
+  };
+  const has = (sid: string) => sid !== "sid-gone";
+
+  test("start <role> <name> with a record and a transcript resumes it", () => {
+    expect(resolveStart({ role: "project", name: "rokid" }, records, has)).toEqual({ name: "rokid", resume: true });
+  });
+
+  test("a record without a transcript starts a new conversation", () => {
+    expect(resolveStart({ role: "worker", name: "gone" }, records, has)).toEqual({ name: "gone", resume: false });
+  });
+
+  test("an unknown name starts new", () => {
+    expect(resolveStart({ role: "worker", name: "fresh" }, records, has)).toEqual({ name: "fresh", resume: false });
+  });
+
+  test("--new always starts a new conversation", () => {
+    expect(resolveStart({ role: "project", name: "rokid", fresh: true }, records, has)).toEqual({ name: "rokid", resume: false });
+  });
+
+  test("start root resumes the newest root record, whatever its name", () => {
+    expect(resolveStart({ role: "root" }, records, has)).toEqual({ name: "macbook-d5", resume: true });
+    expect(resolveStart({ role: "root", name: "main" }, records, has)).toEqual({ name: "macbook-d5", resume: true });
+  });
+
+  test("start root with no root record, or with --new, starts main", () => {
+    expect(resolveStart({ role: "root" }, { rokid: records.rokid }, has)).toEqual({ name: "main", resume: false });
+    expect(resolveStart({ role: "root", fresh: true }, records, has)).toEqual({ name: "main", resume: false });
+    expect(resolveStart({ role: "root", name: "chief", fresh: true }, records, has)).toEqual({ name: "chief", resume: false });
+  });
+
+  test("a root named in full resumes that root", () => {
+    expect(resolveStart({ role: "root", name: "old" }, records, has)).toEqual({ name: "old", resume: true });
+  });
+
+  test("a name recorded under another role is not silently replaced", () => {
+    expect(() => resolveStart({ role: "worker", name: "rokid" }, records, has)).toThrow(/rokid is a project.*--new/);
+  });
+
+  test("a resumed session keeps the parent and role rules", () => {
+    const r = { rokid: { ...records.rokid, project: "rokid" } };
+    expect(() => plan({ name: "rokid", resume: true }, ctx({ caller: fromRokid, live: [main], liveNames: ["main"], records: r }))).toThrow(/coordinators start workers/i);
+  });
+
+  test("a brief given to a resumed session is its first message", () => {
+    const r = { w1: { name: "w1", role: "worker" as const, project: "rokid", cwd: "/w", sid: "s1" } };
+    const p = plan({ name: "w1", resume: true, brief: "Pick up X" }, ctx({ caller: fromRokid, records: r }));
+    expect(p.hc[p.hc.length - 1]).toBe("Pick up X");
+  });
+});
+
+describe("records", () => {
+  const roles = [
+    { role: "root" as const, caller: null, live: [] as Session[] },
+    { role: "project" as const, caller: fromMain, live: [main] },
+    { role: "worker" as const, caller: fromRokid, live: [main, rokid] },
+  ];
+
+  test("every role's record keeps its sid, cwd, space and tab on start and on resume", () => {
+    for (const { role, caller, live } of roles) {
+      const started = plan({ role, name: "n1", project: role === "worker" ? "rokid" : undefined, cwd: "/w" }, ctx({ caller, live, liveNames: [] }));
+      const resumed = plan({ name: "n1", resume: true }, ctx({ caller, live, liveNames: [], records: { n1: started.record } }));
+      for (const r of [started.record, resumed.record]) {
+        expect(r.sid).toBeTruthy();
+        expect(r.cwd).toBe("/w");
+        expect(r.space).toBeTruthy();
+        expect(r.tab).toBeTruthy();
+      }
+      expect(resumed.record.sid).toBe(started.record.sid);
+    }
+  });
+
+  test("the record file adds when it started", () => {
+    const r = { name: "n", role: "root" as const, project: "main", cwd: "/w", sid: "s", space: "sp", tab: "tb" };
+    expect(JSON.parse(recordFile(r, new Date("2026-12-05T00:00:00Z")))).toEqual({ ...r, started: "2026-12-05T00:00:00.000Z" });
   });
 });

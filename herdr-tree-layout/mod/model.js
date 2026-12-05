@@ -122,3 +122,13 @@ export function projectSummary(p) {
   }
   return parts.join(" · ");
 }
+
+// The root to reopen: the newest root record by when it last started, whatever its name; null if none
+export function rootRecord(_records) {
+  return null;
+}
+
+// cmd-w: the command that closes `tab`, and the live tree sessions in it the person must confirm first
+export function closeTab(_tab, _panes, _terminals) {
+  return { command: null, sessions: null };
+}

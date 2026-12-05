@@ -24,6 +24,8 @@ export interface Record {
   // The Herdr space and tab it was put in, reused on resume while they still exist
   space?: string;
   tab?: string;
+  // When it last started or resumed (written by the CLI)
+  started?: string;
 }
 
 export interface StartRequest {
@@ -165,6 +167,16 @@ function eventsLaunch(name: string, ctx: StartContext, who: { role: Role; projec
   };
 }
 
+// `start <role> [name]`: resume the named session when it has a record and a transcript, and a root
+// start with no record of its own resumes the newest root record. `fresh` (--new) starts a new one.
+export function resolveStart(
+  req: { role: Role; name?: string; fresh?: boolean },
+  _records: { [name: string]: Record },
+  _hasTranscript: (sid: string) => boolean,
+): { name: string; resume: boolean } {
+  return { name: req.name ?? (req.role === "root" ? "main" : ""), resume: false };
+}
+
 export function plan(req: StartRequest, ctx: StartContext): Plan {
   const record = req.resume ? ctx.records[req.name] : null;
   if (req.resume && !record) throw new Error(`No record of ${req.name}: it was never started with herdr-tree.`);
@@ -227,4 +239,9 @@ export function plan(req: StartRequest, ctx: StartContext): Plan {
     "--", "env", ...Object.entries({ ...env, ...events?.env }).map(([k, v]) => `${k}=${v}`), ...claude,
   ];
   return { hc, files: events?.files ?? [], dirs: own ? [cwd] : [], record: { name, role, project, cwd, sid, space, tab }, renames };
+}
+
+// A record as the CLI writes it: the plan's record and when it started
+export function recordFile(record: Record, _now: Date): string {
+  return `${JSON.stringify(record, null, 2)}\n`;
 }
