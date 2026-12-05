@@ -8,6 +8,10 @@ import { createHash } from "crypto";
 import { readFileSync, realpathSync } from "fs";
 import { join, resolve } from "path";
 
+// Watch statuses (core/src/store.ts:70): starting, active, retrying, error, ended, elsewhere. A
+// changed server stops a watch with "error" (core/src/watcher.ts:373, 429-431); the rest still run.
+const STOPPED = ["error", "ended"];
+
 export function isWatching(state: string, cwd: string): boolean {
   // Claude Code gives the helper CLAUDE_PROJECT_DIR with symlinks resolved, and the key is its hash
   let dir = resolve(cwd);
@@ -19,7 +23,7 @@ export function isWatching(state: string, cwd: string): boolean {
   const key = createHash("sha256").update(dir).digest("hex").slice(0, 16);
   try {
     const saved = JSON.parse(readFileSync(join(state, "projects", key, "watches.json"), "utf8"));
-    return (saved?.watches ?? []).some((w: any) => w?.server === "herdr-tree" && w?.event === "ask.answered" && w?.status !== "ended");
+    return (saved?.watches ?? []).some((w: any) => w?.server === "herdr-tree" && w?.event === "ask.answered" && !STOPPED.includes(w?.status));
   } catch {
     return false;
   }

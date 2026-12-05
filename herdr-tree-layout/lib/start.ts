@@ -107,14 +107,23 @@ function parentOf(role: Role, project: string, ctx: StartContext): string {
 // The polyfill subscribes only when Claude calls its watch_event tool, hence the line in the prompt.
 // Once Claude Code supports Events natively it subscribes by itself: drop the prompt line, the
 // MCP_EVENTS_* variables and the plugin, and keep the server.
-const WATCH = "\n\nThe person's answers to your inbox asks arrive as MCP events from the herdr-tree server. " +
+// What a session needs to keep receiving answers: a stopped watch is not re-made blindly. herdr-tree
+// itself changes the server's command now and then, which the polyfill reports as the server pointing
+// somewhere else; the session re-watches only once its own config still runs the local herdr-tree as itself.
+const KEEP = (config: string, cli: string, name: string) =>
+  `While no watch runs, answers do NOT reach you: check \`herdr-tree asks --all\`. ` +
+  `If mcp-events says the herdr-tree watch stopped because the server changed, read ${config}: ` +
+  `if it still runs ${cli} with \`mcp\` and \`--name ${name}\`, unwatch_event the stopped watch and watch ask.answered again; ` +
+  `if not, raise an ask instead of watching.`;
+
+const WATCH = (keep: string) => "\n\nThe person's answers to your inbox asks arrive as MCP events from the herdr-tree server. " +
   "At the start of the session, before anything else, call watch_event for herdr-tree's ask.answered event, once. " +
-  "When an event wakes you, read it with get_event.";
+  `When an event wakes you, read it with get_event. ${keep}`;
 
 // The first turn of a session resumed, or started without a brief, that does not watch yet: a saved
 // watch resumes by itself when the session starts, and a second watch_event would add a duplicate
-const WATCH_NOW = "Check list_watches for a watch on herdr-tree's ask.answered event. If there is none, call watch_event for it, once. " +
-  "Then wait: do nothing more until a message or an event arrives.";
+const WATCH_NOW = (keep: string) => "Check list_watches for a watch on herdr-tree's ask.answered event. If there is none, call watch_event for it, once. " +
+  `${keep} Then wait: do nothing more until a message or an event arrives.`;
 
 // The server learns whose it is from its args, never its env: the polyfill redacts every env value of
 // a stdio server as a secret (AgentPolyfill c7c888b, claude-code/src/helper.ts:302), and would blank
@@ -139,7 +148,8 @@ function eventsLaunch(name: string, ctx: StartContext, who: { role: Role; projec
       // wait is a plain timeout of BATCH_MS (claude-code/src/helper.ts:101, 139-146)
       MCP_EVENTS_WAKE_GAP_S: "0", MCP_EVENTS_WAKES_PER_HOUR: "0", MCP_EVENTS_BATCH_MS: "0",
     },
-    prompt: WATCH,
+    prompt: WATCH(KEEP(config, ctx.cli, name)),
+    first: WATCH_NOW(KEEP(config, ctx.cli, name)),
   };
 }
 
@@ -192,7 +202,7 @@ export function plan(req: StartRequest, ctx: StartContext): Plan {
     "--append-system-prompt", prompt,
     "--settings", JSON.stringify(settings),
     ...(events?.claude ?? []),
-    ...(req.brief && !record ? [req.brief] : events && !events.isWatching(cwd) ? [WATCH_NOW] : []),
+    ...(req.brief && !record ? [req.brief] : events && !events.isWatching(cwd) ? [events.first] : []),
   ];
   const hc = [
     "run", "--bg", "--json", "--no-parent", "--no-notify", "--keep", "--name", name, "--cwd", cwd,
