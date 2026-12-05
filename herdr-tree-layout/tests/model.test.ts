@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { buildTree, findNode, openAsks, otherAgents, railClick, rollup, statusOf } from "../mod/model.js";
+import { buildTree, findNode, isFinishedToast, openAsks, otherAgents, railClick, rollup, statusOf } from "../mod/model.js";
 
 const term = (address: string, labels: Record<string, string>, o: any = {}) => ({ address, name: labels["tree.name"] ?? null, state: "live", status: "idle", created_ms: 1, labels, ...o });
 const root = (name: string, o: any = {}) => term(`t-${name}`, { "tree.role": "root", "tree.name": name, "tree.project": "main", "tree.parent": "" }, o);
@@ -109,5 +109,19 @@ describe("agents outside the tree", () => {
     const m = buildTree([root("main")]);
     const agents = [{ address: "t-main" }, { address: "t3" }];
     expect(otherAgents(agents, m).map((a: any) => a.address)).toEqual(["t3"]);
+  });
+});
+
+describe("toasts", () => {
+  const finished = { title: "rokid finished", action: { name: "agent.focus", args: { terminal: "t1" } } };
+  test("an agent's finished toast is dropped", () => {
+    expect(isFinishedToast(finished)).toBe(true);
+  });
+  test("every other toast is kept", () => {
+    expect(isFinishedToast({ ...finished, action: { name: "pane.focus" } })).toBe(false);
+    expect(isFinishedToast({ ...finished, title: "rokid needs you" })).toBe(false);
+    expect(isFinishedToast({ title: "finished", body: "x" })).toBe(false);
+    expect(isFinishedToast({})).toBe(false);
+    expect(isFinishedToast(null)).toBe(false);
   });
 });

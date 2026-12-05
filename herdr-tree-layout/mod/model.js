@@ -70,3 +70,8 @@ export function otherAgents(agents, tree) {
   const inTree = new Set(tree.sessions.map((s) => s.address));
   return agents.filter((a) => !inTree.has(a.address));
 }
+
+// Herdr's "<agent> finished" toast, posted when an agent finishes while nobody is looking
+export function isFinishedToast(p) {
+  return false;
+}
