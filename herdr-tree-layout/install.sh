@@ -32,6 +32,9 @@ fi
 
 bun=$(command -v bun) || { echo "herdr-tree needs bun on PATH" >&2; exit 1; }
 
+# The herdr-tree MCP server (lib/mcp.ts) needs the MCP SDK; the lockfile pins it
+(cd "$here" && "$bun" install --frozen-lockfile >/dev/null)
+
 mkdir -p "$mod" "$app/layouts" "$bin"
 find "$mod" -type f -delete
 for f in "$here"/mod/*; do
