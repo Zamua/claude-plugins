@@ -216,12 +216,21 @@ describe("answers as MCP events", () => {
     expect(JSON.parse(p.files[0].content)).toEqual({
       mcpServers: {
         "herdr-tree": {
-          command: "/bin/herdr-tree", args: ["mcp"],
-          env: { TREE_NAME: "glasses", TREE_ROLE: "project", TREE_PROJECT: "glasses", TREE_PARENT: "main", HERDR_TREE_HOME: "/state" },
+          command: "/bin/herdr-tree",
+          args: ["mcp", "--name", "glasses", "--role", "project", "--project", "glasses", "--parent", "main", "--home", "/state"],
         },
       },
     });
     expect(after(claudeArgs(p.hc), "--mcp-config")).toBe("/state/mcp/glasses.json");
+  });
+
+  // AgentPolyfill c7c888b redacts every value of a stdio server's env as a secret
+  // (claude-code/src/helper.ts:302), which blanked names like "main" and "rokid" out of events
+  test("the server config has no env, so no tree name is redacted as a secret", () => {
+    for (const p of [glasses(), plan({ role: "root", name: "main", cwd: "/w" }, ctx({ live: [], liveNames: [], ...events }))]) {
+      const server = JSON.parse(p.files[0].content).mcpServers["herdr-tree"];
+      expect(server.env).toBeUndefined();
+    }
   });
 
   test("the events polyfill is pointed at that server alone, with state and wakes of the session's own", () => {
