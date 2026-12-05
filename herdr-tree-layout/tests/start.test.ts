@@ -273,6 +273,15 @@ describe("making sure an mcp-events session watches", () => {
     expect(last(p.hc)).toMatch(/wait/i);
   });
 
+  test("both prompts say a stopped herdr-tree watch is re-made, and that unwatched, answers do not arrive", () => {
+    const role = after(claudeArgs(resume({ isWatching: () => false }).hc), "--append-system-prompt");
+    for (const text of [role, last(resume({ isWatching: () => false }).hc)]) {
+      expect(text).toContain("unwatch_event");
+      expect(text).toMatch(/server changed/i);
+      expect(text).toContain("herdr-tree asks");
+    }
+  });
+
   test("a resumed session whose watch is saved resumes it by itself: no prompt", () => {
     expect(last(resume({ isWatching: () => true }).hc)).not.toContain("watch_event");
   });

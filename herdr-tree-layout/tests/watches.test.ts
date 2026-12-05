@@ -38,6 +38,12 @@ describe("an existing ask.answered watch", () => {
     expect(isWatching(state, link)).toBe(true);
   });
 
+  test("a watch stopped with an error, as when the server's command changed, does not count; a retrying one does", async () => {
+    await save("/w/err", [watch({ status: "error" })]);
+    await save("/w/retry", [watch({ status: "retrying" })]);
+    expect([isWatching(state, "/w/err"), isWatching(state, "/w/retry")]).toEqual([false, true]);
+  });
+
   test("no state yet, or unreadable state, is not watching", async () => {
     expect(isWatching(state, "/w/none")).toBe(false);
     const dir = join(state, "projects", createHash("sha256").update("/w/bad").digest("hex").slice(0, 16));
