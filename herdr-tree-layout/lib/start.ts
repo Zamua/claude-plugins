@@ -60,6 +60,9 @@ export interface StartContext {
   pluginDirs?: string[];
   // Where new projects get their folder when started without --cwd (config `projectsRoot`)
   projectsRoot?: string;
+  // The advisor workers consult (config `workerAdvisor`): unset means DEFAULT_WORKER_ADVISOR, and a
+  // falsy value or "off" turns it off
+  workerAdvisor?: string | null | false;
   newId: (kind: "sp" | "tb", key: string) => string;
   uuid: () => string;
 }
@@ -71,9 +74,32 @@ export interface Plan {
   dirs: string[];
   record: Record;
   renames: { command: string; args: { id: string; name: string } }[];
+  // The advisor model it consults, if any, and what the person should know, such as an advisor left off
+  advisor?: string;
+  notes: string[];
 }
 
 export const DEFAULT_PROJECTS_ROOT = "~/projects";
+
+export const DEFAULT_WORKER_ADVISOR = "opus";
+
+// Claude Code's advisor tool (what `/advisor opus` turns on) as the advisorModel setting, which
+// Claude Code reads at launch from the merged settings, --settings included (2.1.337: `Vn=s??yes()`,
+// where yes() reads `advisorModel` from vt()). `/advisor` itself would write it to the user's own
+// settings, for every session. The advisor must be at least as capable as the main model, or Claude
+// Code leaves it off; the families it ranks are checked here too, so the launch can say so.
+const FAMILIES = ["haiku", "sonnet", "opus", "fable"];
+const rank = (model: string) => FAMILIES.findIndex((f) => model.toLowerCase().includes(f));
+
+function workerAdvisor(ctx: StartContext, model: string): { advisor?: string; notes: string[] } {
+  const advisor = ctx.workerAdvisor === undefined ? DEFAULT_WORKER_ADVISOR : ctx.workerAdvisor;
+  if (!advisor || advisor === "off") return { notes: [] };
+  const [a, m] = [rank(advisor), rank(model)];
+  if (a >= 0 && m >= 0 && a < m) {
+    return { notes: [`Advisor ${advisor} is less capable than the worker's model ${model}, so it is off: set workerAdvisor to one at least as capable.`] };
+  }
+  return { advisor, notes: [] };
+}
 
 export const NAME = /^[a-z0-9][a-z0-9-]{0,31}$/;
 
@@ -228,7 +254,9 @@ export function plan(req: StartRequest, ctx: StartContext): Plan {
   const model = ctx.models[role];
   const events = ctx.delivery === "mcp-events" && role !== "worker" ? eventsLaunch(name, ctx, { role, project, parent }) : null;
   const prompt = renderRole(ctx.prompts[role], { name, role, project, parent, cli: ctx.cli }) + (events?.prompt ?? "");
+  const { advisor, notes } = role === "worker" ? workerAdvisor(ctx, model.model) : { notes: [] as string[] };
   const settings = {
+    ...(advisor ? { advisorModel: advisor } : {}),
     hooks: {
       PreToolUse: [{ matcher: "SendMessage", hooks: [{ type: "command", command: `${quote(ctx.cli)} guard` }] }],
       // Coordinators only: Main's chat is read directly, and workers ask their coordinator
@@ -248,7 +276,7 @@ export function plan(req: StartRequest, ctx: StartContext): Plan {
     ...Object.entries(labels).flatMap(([k, v]) => ["--label", `${k}=${v}`]),
     "--", "env", ...Object.entries({ ...env, ...events?.env }).map(([k, v]) => `${k}=${v}`), ...claude,
   ];
-  return { hc, files: events?.files ?? [], dirs: own ? [cwd] : [], record: { name, role, project, cwd, sid, space, tab }, renames };
+  return { hc, files: events?.files ?? [], dirs: own ? [cwd] : [], record: { name, role, project, cwd, sid, space, tab }, renames, advisor, notes };
 }
 
 // A record as the CLI writes it: the plan's record and when it started

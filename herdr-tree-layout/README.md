@@ -64,6 +64,20 @@ Each role's model, effort and permission mode, overridable in `~/.config/herdr-t
 { "models": { "worker": { "model": "claude-haiku-5-5", "effort": "low", "permissionMode": "auto" } } }
 ```
 
+Workers also get Claude Code's advisor, what `/advisor opus` turns on: a stronger model they
+consult at key moments. Main and coordinators don't. `workerAdvisor` names its model, `opus` by
+default; `"off"`, `false`, `null` or `""` turns it off. It applies on start and on resume, as the
+session's `advisorModel` setting, so a running worker gets a change only once it is restarted.
+
+The advisor must be at least as capable as the worker's model, or Claude Code leaves it off: `opus`
+suits Sonnet and Opus workers, and a Fable worker needs `fable`. herdr-tree checks the families it
+knows (haiku < sonnet < opus < fable), leaves a weaker advisor off and says so when it starts the
+worker.
+
+```json
+{ "workerAdvisor": "opus" }
+```
+
 How answers travel is set by `delivery` in the same file. `hc-send`, the default, types them into
 the chat. `mcp-events` gives Main and each coordinator a herdr-tree MCP server of its own
 (`herdr-tree mcp`): the tools `ask` and `close_ask`, and the person's answers as `ask.answered`

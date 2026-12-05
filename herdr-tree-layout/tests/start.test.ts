@@ -199,6 +199,7 @@ describe("the worker advisor", () => {
 
   test("workers get the Opus advisor by default, through the advisorModel setting", () => {
     expect(advisorOf(worker())).toBe("opus");
+    expect(worker().advisor).toBe("opus");
     expect(claudeArgs(worker().hc)).not.toContain("--advisor");
   });
 

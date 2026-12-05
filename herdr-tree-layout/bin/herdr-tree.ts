@@ -69,6 +69,12 @@ async function deliveryConfig(): Promise<{ delivery: string; pluginDirs: string[
   return { delivery, pluginDirs: Array.isArray(config?.pluginDirs) ? config.pluginDirs : [] };
 }
 
+// Where new projects go (config `projectsRoot`) and the advisor workers get (`workerAdvisor`)
+async function startConfig(): Promise<{ projectsRoot?: string; workerAdvisor?: string | null | false }> {
+  const config = await readJson(paths.config);
+  return { projectsRoot: config?.projectsRoot, ...(config && "workerAdvisor" in config ? { workerAdvisor: config.workerAdvisor } : {}) };
+}
+
 async function records(): Promise<{ [name: string]: Record }> {
   const out: { [name: string]: Record } = {};
   const files = await readdir(recordsDir()).catch(() => [] as string[]);
@@ -114,7 +120,7 @@ async function start(positionals: string[], values: any, resumeCmd: boolean) {
     { role: role as Role, name, project: values.project, cwd: values.cwd ?? (role === "root" ? paths.home : role === "project" ? undefined : process.cwd()), brief: values.brief, resume },
     {
       caller: caller(), live: tree.sessions, liveNames: tree.names, liveSpaces: tree.spaces, liveTabs: tree.tabs, models: await models(), prompts, records: known,
-      cli: paths.cli, home: paths.home, stateHome: process.env.HERDR_TREE_HOME, stateDir: paths.state, isWatching, projectsRoot: (await readJson(paths.config))?.projectsRoot, ...(await deliveryConfig()),
+      cli: paths.cli, home: paths.home, stateHome: process.env.HERDR_TREE_HOME, stateDir: paths.state, isWatching, ...(await startConfig()), ...(await deliveryConfig()),
       newId: (kind) => `${kind}${hex()}`, uuid: () => crypto.randomUUID(),
     },
   );
@@ -131,10 +137,11 @@ async function start(positionals: string[], values: any, resumeCmd: boolean) {
   for (const r of p.renames) await app(r.command, r.args);
   // The person started main: show it. Sessions started by agents open quietly.
   if (p.record.role === "root") await app("pane.focus", { terminal: started.address });
+  for (const n of p.notes) console.error(n);
   const m = (await models())[p.record.role];
   const parent = p.hc.find((a) => a.startsWith("tree.parent="))?.slice(12);
   console.log(`Started ${p.record.name} (${started.address}) as ${p.record.role === "project" ? "coordinator" : p.record.role} of ${p.record.project}` +
-    `${parent ? ` under ${parent}` : ""}, on ${m.model} ${m.effort}.${resume ? " Resumed its conversation." : ""}`);
+    `${parent ? ` under ${parent}` : ""}, on ${m.model} ${m.effort}${p.advisor ? ` with the ${p.advisor} advisor` : ""}.${resume ? " Resumed its conversation." : ""}`);
 }
 
 // The transcript's last 2MB as entries: enough for the current turn
