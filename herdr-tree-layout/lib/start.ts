@@ -96,6 +96,33 @@ function parentOf(role: Role, project: string, ctx: StartContext): string {
   return lead.name;
 }
 
+// Answers as MCP events (config `delivery: "mcp-events"`): the session gets its own herdr-tree MCP
+// server (lib/mcp.ts), and the AgentPolyfill mcp-events plugin, from `pluginDirs` or installed, is its
+// Events client. The plugin reads servers from MCP_EVENTS_CONFIG, not --mcp-config, so one file serves
+// both. Workers raise no asks and launch as before.
+//
+// The polyfill subscribes only when Claude calls its watch_event tool, hence the line in the prompt.
+// Once Claude Code supports Events natively it subscribes by itself: drop the prompt line, the
+// MCP_EVENTS_* variables and the plugin, and keep the server.
+const WATCH = "\n\nThe person's answers to your inbox asks arrive as MCP events from the herdr-tree server. " +
+  "At the start of the session, before anything else, call watch_event for herdr-tree's ask.answered event, once. " +
+  "When an event wakes you, read it with get_event.";
+
+function eventsLaunch(name: string, ctx: StartContext, env: { [k: string]: string }) {
+  if (!ctx.stateDir) throw new Error("mcp-events delivery needs the state folder.");
+  const config = `${ctx.stateDir}/mcp/${name}.json`;
+  const server = { command: ctx.cli, args: ["mcp"], env };
+  return {
+    files: [{ path: config, content: `${JSON.stringify({ mcpServers: { "herdr-tree": server } }, null, 2)}\n` }],
+    claude: ["--mcp-config", config, ...(ctx.pluginDirs ?? []).flatMap((d) => ["--plugin-dir", d])],
+    env: {
+      MCP_EVENTS_CONFIG: config, MCP_EVENTS_SERVERS: "herdr-tree",
+      MCP_EVENTS_STATE: `${ctx.stateDir}/mcp-events/${name}`, MCP_EVENTS_WAKE_GAP_S: "0",
+    },
+    prompt: WATCH,
+  };
+}
+
 export function plan(req: StartRequest, ctx: StartContext): Plan {
   const record = req.resume ? ctx.records[req.name] : null;
   if (req.resume && !record) throw new Error(`No record of ${req.name}: it was never started with herdr-tree.`);
@@ -130,19 +157,21 @@ export function plan(req: StartRequest, ctx: StartContext): Plan {
     ...(ctx.stateHome ? { HERDR_TREE_HOME: ctx.stateHome } : {}),
   };
   const model = ctx.models[role];
-  const prompt = renderRole(ctx.prompts[role], { name, role, project, parent, cli: ctx.cli });
+  const events = ctx.delivery === "mcp-events" && role !== "worker" ? eventsLaunch(name, ctx, env) : null;
+  const prompt = renderRole(ctx.prompts[role], { name, role, project, parent, cli: ctx.cli }) + (events?.prompt ?? "");
   const settings = { hooks: { PreToolUse: [{ matcher: "SendMessage", hooks: [{ type: "command", command: `${quote(ctx.cli)} guard` }] }] } };
   const claude = [
     "claude", "--name", name, "--model", model.model, "--effort", model.effort, "--permission-mode", model.permissionMode,
     ...(record ? ["--resume", sid] : ["--session-id", sid]),
     "--append-system-prompt", prompt,
     "--settings", JSON.stringify(settings),
+    ...(events?.claude ?? []),
     ...(req.brief && !record ? [req.brief] : []),
   ];
   const hc = [
     "run", "--bg", "--json", "--no-parent", "--no-notify", "--keep", "--name", name, "--cwd", cwd,
     ...Object.entries(labels).flatMap(([k, v]) => ["--label", `${k}=${v}`]),
-    "--", "env", ...Object.entries(env).map(([k, v]) => `${k}=${v}`), ...claude,
+    "--", "env", ...Object.entries({ ...env, ...events?.env }).map(([k, v]) => `${k}=${v}`), ...claude,
   ];
-  return { hc, files: [], record: { name, role, project, cwd, sid }, renames };
+  return { hc, files: events?.files ?? [], record: { name, role, project, cwd, sid }, renames };
 }

@@ -3,10 +3,10 @@
 // Run `herdr-tree help` for usage.
 
 import { mkdir, readdir, readFile, writeFile } from "fs/promises";
-import { join } from "path";
+import { dirname, join } from "path";
 import { parseArgs } from "util";
 import { answerAsk, closeAsk, createAsk, listAsks } from "../lib/asks";
-import { deliveryFrom, hcSendDelivery } from "../lib/delivery";
+import { DEFAULT_DELIVERY, DELIVERIES, deliveryFrom, hcSendDelivery, mcpEventsDelivery } from "../lib/delivery";
 import { decide, hookOutput } from "../lib/guard";
 import { app, asksDir, hc, live, paths, recordsDir, run } from "../lib/host";
 import { plan, type Caller, type Model, type Record } from "../lib/start";
@@ -26,7 +26,8 @@ const USAGE = `herdr-tree: the agent tree in Herdr
   asks [--all] [--json]                   the inbox
   answer <id> <answer>                    record the person's answer and send it to the asker and Main
   close <id>                              withdraw an ask the person answered some other way
-  guard                                   the SendMessage hook: messages follow the tree`;
+  guard                                   the SendMessage hook: messages follow the tree
+  mcp                                     this session's MCP server: ask tools and answer events (stdio)`;
 
 const DEFAULT_MODELS: { [r in Role]: Model } = {
   root: { model: "claude-opus-5-5", effort: "medium", permissionMode: "bypassPermissions" },
@@ -50,6 +51,14 @@ async function readJson(path: string): Promise<any> {
 async function models() {
   const config = (await readJson(paths.config))?.models ?? {};
   return Object.fromEntries(ROLES.map((r) => [r, { ...DEFAULT_MODELS[r], ...config[r] }])) as { [r in Role]: Model };
+}
+
+// How answers travel (config `delivery`) and plugin folders sessions load (`pluginDirs`)
+async function deliveryConfig(): Promise<{ delivery: string; pluginDirs: string[] }> {
+  const config = await readJson(paths.config);
+  const delivery = config?.delivery ?? DEFAULT_DELIVERY;
+  if (!DELIVERIES.includes(delivery)) throw new Error(`Unknown delivery "${delivery}" in config: one of ${DELIVERIES.join(", ")}.`);
+  return { delivery, pluginDirs: Array.isArray(config?.pluginDirs) ? config.pluginDirs : [] };
 }
 
 async function records(): Promise<{ [name: string]: Record }> {
@@ -83,10 +92,14 @@ async function start(positionals: string[], values: any, resume: boolean) {
     { role: role as Role, name, project: values.project, cwd: values.cwd ?? (role === "root" ? paths.home : process.cwd()), brief: values.brief, resume },
     {
       caller: caller(), live: tree.sessions, liveNames: tree.names, models: await models(), prompts, records: await records(),
-      cli: paths.cli, home: paths.home, stateHome: process.env.HERDR_TREE_HOME,
+      cli: paths.cli, home: paths.home, stateHome: process.env.HERDR_TREE_HOME, stateDir: paths.state, ...(await deliveryConfig()),
       newId: (kind) => `${kind}${hex()}`, uuid: () => crypto.randomUUID(),
     },
   );
+  for (const f of p.files) {
+    await mkdir(dirname(f.path), { recursive: true });
+    await writeFile(f.path, f.content);
+  }
   const started = await hc(p.hc);
   await mkdir(recordsDir(), { recursive: true });
   await writeFile(join(recordsDir(), `${p.record.name}.json`), `${JSON.stringify({ ...p.record, started: new Date().toISOString() }, null, 2)}\n`);
@@ -157,6 +170,7 @@ async function main() {
       if (!id || !answer) throw new Error("answer takes an ask id and the answer.");
       const delivery = deliveryFrom(await readJson(paths.config), {
         "hc-send": () => hcSendDelivery({ live: async () => (await live()).sessions, send: (to, text) => hc(["send", to, text]) }),
+        "mcp-events": () => mcpEventsDelivery({ live: async () => (await live()).sessions }),
       });
       const ask = await answerAsk(asksDir(), id, answer);
       const deliveries = await delivery.deliver(ask);
@@ -173,6 +187,12 @@ async function main() {
       if (!me.name || input?.tool_name !== "SendMessage") return;
       const out = hookOutput(decide(input, me, (await live()).sessions));
       if (out) console.log(out);
+      return;
+    }
+    case "mcp": {
+      // Loaded here only: the MCP SDK stays out of the guard hook and the other commands
+      const [{ serveStdio }, { createServer }] = await Promise.all([import("@modelcontextprotocol/server/stdio"), import("../lib/mcp")]);
+      serveStdio(() => createServer({ dir: asksDir(), me: caller() }));
       return;
     }
     case undefined:

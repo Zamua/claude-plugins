@@ -23,7 +23,7 @@ herdr-app do layout.switch '{"name":"herdr-tree"}'  # show it
 
 It hard-links the mod into `~/.config/herdr-app/mods/herdr-tree/`, the layout into
 `~/.config/herdr-app/layouts/`, and writes `~/.local/bin/herdr-tree`. `./install.sh --remove`
-takes it out. Needs `bun`.
+takes it out. Needs `bun`; `bun install` here for the MCP server.
 
 Press **Start main** at the top of the tree, or run `herdr-tree start root`.
 
@@ -55,7 +55,16 @@ Each role's model, effort and permission mode, overridable in `~/.config/herdr-t
 ```
 
 How answers travel is set by `delivery` in the same file. `hc-send`, the default, types them into
-the chat.
+the chat. `mcp-events` gives Main and each coordinator a herdr-tree MCP server of its own
+(`herdr-tree mcp`): the tools `ask` and `close_ask`, and the person's answers as `ask.answered`
+events ([SEP-3415](https://github.com/modelcontextprotocol/modelcontextprotocol/blob/main/seps/3415-events-extension.md),
+push and poll). Until Claude Code supports Events itself, the client is the
+[mcp-events](https://github.com/idosal/AgentPolyfill/tree/main/polyfills/events/claude-code) plugin,
+loaded from `pluginDirs` or installed. Notes: `docs/mcp-events-research.md`.
+
+```json
+{ "delivery": "mcp-events", "pluginDirs": ["/path/to/AgentPolyfill/polyfills/events/claude-code/mod"] }
+```
 
 ## The `herdr-tree` command
 
@@ -69,6 +78,7 @@ herdr-tree resume <name>                             reopen a closed session wit
 herdr-tree ls                                        the live tree
 herdr-tree ask <title> --option ... --recommend <n>  raise an ask (Main and coordinators)
 herdr-tree asks | answer <id> <text> | close <id>    the inbox
+herdr-tree mcp                                       a session's MCP server (started by Claude Code)
 ```
 
 Each session is a herdr-core terminal labelled `tree.role`, `tree.name`, `tree.project` and
