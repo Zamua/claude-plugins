@@ -95,7 +95,7 @@ async function start(positionals: string[], values: any, resume: boolean) {
   const p = plan(
     { role: role as Role, name, project: values.project, cwd: values.cwd ?? (role === "root" ? paths.home : role === "project" ? undefined : process.cwd()), brief: values.brief, resume },
     {
-      caller: caller(), live: tree.sessions, liveNames: tree.names, models: await models(), prompts, records: await records(),
+      caller: caller(), live: tree.sessions, liveNames: tree.names, liveSpaces: tree.spaces, liveTabs: tree.tabs, models: await models(), prompts, records: await records(),
       cli: paths.cli, home: paths.home, stateHome: process.env.HERDR_TREE_HOME, stateDir: paths.state, isWatching, projectsRoot: (await readJson(paths.config))?.projectsRoot, ...(await deliveryConfig()),
       newId: (kind) => `${kind}${hex()}`, uuid: () => crypto.randomUUID(),
     },

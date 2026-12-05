@@ -70,7 +70,7 @@ describe("starting main", () => {
       { command: "space.rename", args: { id: "sp-main-new", name: "main" } },
       { command: "tab.rename", args: { id: "tb-main-new", name: "main" } },
     ]);
-    expect(p.record).toEqual({ name: "main", role: "root", project: "main", cwd: "/w", sid: "uuid-1" });
+    expect(p.record).toEqual({ name: "main", role: "root", project: "main", cwd: "/w", sid: "uuid-1", space: "sp-main-new", tab: "tb-main-new" });
   });
 
   test("only one root runs at a time", () => {
@@ -320,7 +320,8 @@ describe("resuming", () => {
     expect(c).not.toContain("--session-id");
     expect(after(p.hc, "--cwd")).toBe("/w/old");
     expect(labels(p.hc)["claude.sid"]).toBe("old-sid");
-    expect(p.record).toEqual(record);
+    // An old record without a space gets the new place it was put in
+    expect(p.record).toEqual({ ...record, space: "sp-main-new", tab: "tb-main-new" });
   });
 
   test("resuming needs a record of the session", () => {

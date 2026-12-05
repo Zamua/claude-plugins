@@ -185,11 +185,13 @@ export function plan(req: StartRequest, ctx: StartContext): Plan {
   const sid = record?.sid ?? ctx.uuid();
 
   // A project's sessions share a space; each session gets a tab of its own
+  // A resumed session goes back to its recorded space (and tab) while they still hold terminals
   const kin = role === "root" ? null : ctx.live.find((s) => s.project === project && s.space);
-  const space = kin?.space ?? ctx.newId("sp", project);
-  const tab = ctx.newId("tb", name);
+  const home = record?.space && ctx.liveSpaces?.includes(record.space) ? record.space : null;
+  const space = home ?? kin?.space ?? ctx.newId("sp", project);
+  const tab = home && record?.tab && ctx.liveTabs?.includes(record.tab) ? record.tab : ctx.newId("tb", name);
   const renames = [
-    ...(kin ? [] : [{ command: "space.rename", args: { id: space, name: project } }]),
+    ...(home || kin ? [] : [{ command: "space.rename", args: { id: space, name: project } }]),
     { command: "tab.rename", args: { id: tab, name } },
   ];
 
@@ -224,5 +226,5 @@ export function plan(req: StartRequest, ctx: StartContext): Plan {
     ...Object.entries(labels).flatMap(([k, v]) => ["--label", `${k}=${v}`]),
     "--", "env", ...Object.entries({ ...env, ...events?.env }).map(([k, v]) => `${k}=${v}`), ...claude,
   ];
-  return { hc, files: events?.files ?? [], dirs: own ? [cwd] : [], record: { name, role, project, cwd, sid }, renames };
+  return { hc, files: events?.files ?? [], dirs: own ? [cwd] : [], record: { name, role, project, cwd, sid, space, tab }, renames };
 }

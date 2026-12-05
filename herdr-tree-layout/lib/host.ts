@@ -33,11 +33,12 @@ export async function hc(args: string[]): Promise<any> {
 }
 
 // Every live terminal, and the tree sessions among them. `hc ls` leaves labels out, so each is read whole.
-export async function live(): Promise<{ names: string[]; sessions: Session[] }> {
+export async function live(): Promise<{ names: string[]; sessions: Session[]; spaces: string[]; tabs: string[] }> {
   const ls = (await hc(["ls", "--json"]))?.terminals ?? [];
   const full = await Promise.all(ls.filter((t: any) => t.state === "live").map((t: any) => hc(["get", t.address, "--json"]).catch(() => null)));
   const terms = full.filter(Boolean);
-  return { names: terms.map((t: any) => t.name).filter(Boolean), sessions: sessionsOf(terms) };
+  const label = (k: string) => [...new Set(terms.map((t: any) => t.labels?.[k]).filter(Boolean))] as string[];
+  return { names: terms.map((t: any) => t.name).filter(Boolean), sessions: sessionsOf(terms), spaces: label("herdr.space"), tabs: label("herdr.tab") };
 }
 
 // A Herdr app command; the app may be closed, so a failure is only reported back
