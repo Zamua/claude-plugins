@@ -19,10 +19,22 @@ export const DEFAULT_DELIVERY = "hc-send";
 
 // Types each reader's notice into its chat with `hc send`
 export function hcSendDelivery(deps: { live: () => Promise<Session[]>; send: (address: string, text: string) => Promise<unknown> }): AnswerDelivery {
-  return { deliver: async () => [] };
+  return {
+    async deliver(ask) {
+      const readers = audience(ask, await deps.live());
+      const out: Delivered[] = await Promise.all(readers.map(async ({ session, asker }) => ({
+        name: session.name, address: session.address, asker,
+        delivered: await deps.send(session.address, deliveryText(ask, asker)).then(() => true, () => false),
+      })));
+      return readers.some((r) => r.asker) ? out : [{ name: ask.from, address: null, asker: true, delivered: false }, ...out];
+    },
+  };
 }
 
 // The adapter config names (`delivery` in config.json), hc-send when it names none
 export function deliveryFrom(config: { delivery?: string } | null, adapters: { [name: string]: () => AnswerDelivery }): AnswerDelivery {
-  return adapters[DEFAULT_DELIVERY]();
+  const name = config?.delivery ?? DEFAULT_DELIVERY;
+  const make = adapters[name];
+  if (!make) throw new Error(`Unknown delivery "${name}" in config: one of ${Object.keys(adapters).join(", ")}.`);
+  return make();
 }

@@ -5,7 +5,8 @@
 import { mkdir, readdir, readFile, writeFile } from "fs/promises";
 import { join } from "path";
 import { parseArgs } from "util";
-import { answerAsk, closeAsk, createAsk, deliveryText, listAsks, targetOf } from "../lib/asks";
+import { answerAsk, closeAsk, createAsk, listAsks } from "../lib/asks";
+import { deliveryFrom, hcSendDelivery } from "../lib/delivery";
 import { decide, hookOutput } from "../lib/guard";
 import { app, asksDir, hc, live, paths, recordsDir, run } from "../lib/host";
 import { plan, type Caller, type Model, type Record } from "../lib/start";
@@ -23,7 +24,7 @@ const USAGE = `herdr-tree: the agent tree in Herdr
   ask <title> [--detail <text>] [--option <text>]... [--recommend <n>] [--link <url>]...
                                           raise an ask in the person's inbox (Main and coordinators)
   asks [--all] [--json]                   the inbox
-  answer <id> <answer>                    record the person's answer and send it to the asker
+  answer <id> <answer>                    record the person's answer and send it to the asker and Main
   close <id>                              withdraw an ask the person answered some other way
   guard                                   the SendMessage hook: messages follow the tree`;
 
@@ -154,10 +155,13 @@ async function main() {
       const [id, ...words] = positionals;
       const answer = words.join(" ").trim();
       if (!id || !answer) throw new Error("answer takes an ask id and the answer.");
+      const delivery = deliveryFrom(await readJson(paths.config), {
+        "hc-send": () => hcSendDelivery({ live: async () => (await live()).sessions, send: (to, text) => hc(["send", to, text]) }),
+      });
       const ask = await answerAsk(asksDir(), id, answer);
-      const to = targetOf(ask, (await live()).sessions);
-      const delivered = to ? await hc(["send", to, deliveryText(ask)]).then(() => true, () => false) : false;
-      return console.log(JSON.stringify({ ok: true, id, from: ask.from, delivered, to }));
+      const deliveries = await delivery.deliver(ask);
+      const asker = deliveries.find((d) => d.asker);
+      return console.log(JSON.stringify({ ok: true, id, from: ask.from, delivered: asker?.delivered ?? false, to: asker?.address ?? null, deliveries }));
     }
     case "close": {
       const ask = await closeAsk(asksDir(), positionals[0] ?? "");

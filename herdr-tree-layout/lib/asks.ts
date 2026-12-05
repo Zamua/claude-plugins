@@ -1,5 +1,5 @@
 // The person's inbox: one JSON file per ask, <dir>/A<n>.json. Main and project coordinators raise
-// them; the inbox answers them and the answer is typed into the asking session's chat.
+// them; the inbox answers them, and an answer port (lib/delivery.ts) tells the asker and Main.
 
 import { mkdir, readdir, readFile, rename, writeFile } from "fs/promises";
 import { join } from "path";
@@ -116,14 +116,17 @@ export interface Reader {
 }
 
 export function audience(ask: Ask, live: Session[]): Reader[] {
-  return [];
+  const newest = (match: (s: Session) => boolean) => live.filter(match).sort((a, b) => b.created - a.created)[0];
+  const asker = newest((s) => s.name === ask.from);
+  const root = newest((s) => s.role === "root");
+  return [
+    ...(asker ? [{ session: asker, asker: true }] : []),
+    ...(root && root.address !== asker?.address ? [{ session: root, asker: false }] : []),
+  ];
 }
 
 // What a reader is told once the person answers: the asker its own question, Main someone else's
 export function deliveryText(ask: Ask, asker = true): string {
-  return `[inbox ${ask.id}] You asked: "${ask.title}" The person answered: ${ask.answer ?? ""}`;
+  return `[inbox ${ask.id}] ${asker ? "You" : ask.from} asked: "${ask.title}" The person answered: ${ask.answer ?? ""}`;
 }
 
-export function targetOf(ask: Ask, live: Session[]): string | null {
-  return live.filter((s) => s.name === ask.from).sort((a, b) => b.created - a.created)[0]?.address ?? null;
-}

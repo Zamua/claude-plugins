@@ -12,7 +12,7 @@ coordinators, a coordinator and its workers. A hook blocks any message that skip
 The window is a rail of buttons (Agents, for now), the menu for the selected button (the tree), the
 chat with the selected agent, and an inbox of the asks Main and the coordinators raised for you.
 Clicking an ask opens it: pick an option or write an answer, and it is typed into the asking
-session's chat.
+session's chat. Main hears every answer too, so it knows what the person decided across projects.
 
 ## Install
 
@@ -53,6 +53,9 @@ Each role's model, effort and permission mode, overridable in `~/.config/herdr-t
 ```json
 { "models": { "worker": { "model": "claude-haiku-5-5", "effort": "low", "permissionMode": "auto" } } }
 ```
+
+How answers travel is set by `delivery` in the same file. `hc-send`, the default, types them into
+the chat.
 
 ## The `herdr-tree` command
 
