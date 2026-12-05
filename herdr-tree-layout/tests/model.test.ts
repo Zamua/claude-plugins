@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { buildTree, cyclePane, findNode, isFinishedToast, openAsks, otherAgents, railClick, rollup, toggleSides, statusOf } from "../mod/model.js";
+import { blockedSessions, buildTree, cyclePane, inboxBadge, findNode, isFinishedToast, openAsks, otherAgents, railClick, rollup, toggleSides, statusOf } from "../mod/model.js";
 
 const term = (address: string, labels: Record<string, string>, o: any = {}) => ({ address, name: labels["tree.name"] ?? null, state: "live", status: "idle", created_ms: 1, labels, ...o });
 const root = (name: string, o: any = {}) => term(`t-${name}`, { "tree.role": "root", "tree.name": name, "tree.project": "main", "tree.parent": "" }, o);
@@ -166,5 +166,33 @@ describe("toggleSides", () => {
   });
   test("never touches the rail and skips ids the layout lacks", () => {
     expect(toggleSides({ id: "root", children: [{ id: "rail" }, { id: "menu" }] })).toEqual([cmd("layout.hide", "menu")]);
+  });
+});
+
+describe("blocked sessions in the inbox", () => {
+  test("only blocked tree sessions, main first, then coordinators, then workers, each by name", () => {
+    const tree = buildTree([
+      worker("rokid-ui", "rokid", { status: "blocked" }),
+      worker("rokid-sdk", "rokid", { status: "working" }),
+      lead("rokid", { status: "blocked" }),
+      lead("inkframe", { status: "error" }),
+      worker("ink-a", "inkframe", { status: "blocked" }),
+      root("main", { status: "blocked" }),
+      term("t-shell", {}, { status: "blocked" }),
+    ]);
+    expect(blockedSessions(tree).map((s: any) => s.name)).toEqual(["main", "inkframe", "rokid", "ink-a", "rokid-ui"]);
+    expect(blockedSessions(tree)[0]).toMatchObject({ address: "t-main", role: "root", project: "main" });
+  });
+
+  test("nothing blocked is an empty list", () => {
+    expect(blockedSessions(buildTree([root("main"), lead("rokid", { status: "working" })]))).toEqual([]);
+    expect(blockedSessions(buildTree([]))).toEqual([]);
+  });
+
+  test("the badge counts open asks and blocked sessions", () => {
+    expect(inboxBadge([{ id: "A1" }], [{ name: "rokid" }, { name: "main" }])).toBe("3");
+    expect(inboxBadge([], [{ name: "rokid" }])).toBe("1");
+    expect(inboxBadge([{ id: "A1" }], [])).toBe("1");
+    expect(inboxBadge([], [])).toBeNull();
   });
 });
