@@ -2,7 +2,7 @@
 //   { part: "rail" }    the icon rail; each button opens its menu in the `menu` stack. Always shown,
 //                       so it also takes the key commands herdr-tree.prev-pane and herdr-tree.next-pane
 //   { part: "agents" }  the tree: Main, each project's coordinator, its workers
-//   { part: "inbox" }   the person's open asks
+//   { part: "inbox" }   the person's open asks, and tree sessions blocked on a prompt
 //   { part: "ask" }     the dialog for one ask (opened by the inbox)
 //   no part, as the layout root's "toast" mod: every notification; "<agent> finished" ones are dropped
 // Optional props: { cli } the herdr-tree command, { state } its state folder.
@@ -13,7 +13,7 @@ import {
   agents, checking, closeOverlay, exec, focused, home, layout, nextCommand, openOverlay, panes, props, readTextFile, run, setAgentOrder,
   setBadge, terminals, theme, watchFolder,
 } from "herdr";
-import { buildTree, cyclePane, toggleSides, findNode, isFinishedToast, openAsks, otherAgents, railClick } from "./model.js";
+import { blockedSessions, buildTree, cyclePane, inboxBadge, toggleSides, findNode, isFinishedToast, openAsks, otherAgents, railClick } from "./model.js";
 
 const ICON = (name) => `mods/herdr-tree/${name}.svg`;
 const ROW = 26;
@@ -252,7 +252,7 @@ export default class HerdrTree extends View {
       } catch (e) {
         this.loadError = String(e?.message ?? e);
       }
-      setBadge(this.asks.length ? String(this.asks.length) : null);
+      this.badge();
     };
     cx.spawn(async (cx) => {
       await exec("mkdir", ["-p", dir]).catch(() => null);
@@ -273,10 +273,29 @@ export default class HerdrTree extends View {
     });
   }
 
+  // Open asks plus blocked sessions; set only on a change, since render calls it as terminals change
+  badge(blocked = blockedSessions(buildTree(terminals()))) {
+    const value = inboxBadge(this.asks ?? [], blocked);
+    if (value !== this.shownBadge) setBadge(value);
+    this.shownBadge = value;
+    return value;
+  }
+
   renderInbox(t) {
     const asks = this.asks ?? [];
-    const count = asks.length ? div().px(6).h(16).flex().items_center().rounded_full().bg(t.blocked)
-      .text_size(10.5).font_bold().text_color(t.background).child(String(asks.length)) : null;
+    // Blocked sessions come live from terminals(), not from ask files: a prompt (workspace trust, a
+    // permission dialog) shows here until it is answered in the session itself
+    const blocked = blockedSessions(buildTree(terminals()));
+    const total = checking() ? inboxBadge(asks, blocked) : this.badge(blocked);
+    const count = total ? div().px(6).h(16).flex().items_center().rounded_full().bg(t.blocked)
+      .text_size(10.5).font_bold().text_color(t.background).child(total) : null;
+    const waiting = blocked.map((s) => h_flex().id(`blocked-${s.address}`).mx(8).mb(6).p(10).gap(10).items_center().rounded(8)
+      .border_1().border_color(t.blocked).bg(t.raised)
+      .child(div().w(10).flex_none().text_size(13).font_bold().text_color(t.blocked).child("!"))
+      .child(v_flex().flex_1().min_w(0).gap(2)
+        .child(div().truncate().text_size(12.5).font_medium().text_color(t.foreground).child(s.name))
+        .child(div().truncate().text_size(11).text_color(t.dim).child("Waiting on a prompt")))
+      .child(button(t, `blocked-open-${s.address}`, "Open", false, () => focus(s.address))));
     const rows = asks.map((a) => v_flex().id(`ask-${a.id}`).mx(8).mb(6).p(10).gap(4).rounded(8).cursor_pointer()
       .border_1().border_color(t.border).bg(t.raised).hover((el) => el.bg(t.hover))
       .on_click(() => openOverlay({ mod: "herdr-tree", kind: "dialog", width: 580, props: { part: "ask", ask: a, cli: props()?.cli } }))
@@ -288,7 +307,7 @@ export default class HerdrTree extends View {
     return v_flex().id("inbox").size_full().min_h(0).bg(t.chrome).text_color(t.foreground)
       .child(header(t, "Inbox", count))
       .child(v_flex().id("inbox-list").flex_1().min_h(0).pb(8).overflow_y_scrollbar()
-        .children(rows.length ? rows : [div().px(14).py(4).text_size(12).whitespace_normal().text_color(this.loadError ? t.blocked : t.dim)
+        .children(waiting.length + rows.length ? [...waiting, ...rows] : [div().px(14).py(4).text_size(12).whitespace_normal().text_color(this.loadError ? t.blocked : t.dim)
           .child(this.loadError ?? "Nothing needs you.")]));
   }
 

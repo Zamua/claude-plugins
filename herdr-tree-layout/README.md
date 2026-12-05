@@ -15,7 +15,9 @@ raise it with `herdr-tree ask` (or say none is needed); a worker is reminded to 
 coordinator instead. It is a text heuristic with no model call, and it never reminds twice in a turn.
 
 The window is a rail of buttons (Agents, for now), the menu for the selected button (the tree), the
-chat with the selected agent, and an inbox of the asks Main and the coordinators raised for you.
+chat with the selected agent, and an inbox of the asks Main and the coordinators raised for you,
+with any tree session held up by a prompt (workspace trust, a permission dialog) listed first. Its
+**Open** shows that session so you can answer the prompt there; nothing is accepted for you.
 Clicking an ask opens it: pick an option or write an answer, and it is typed into the asking
 session's chat. Main hears every answer too, so it knows what the person decided across projects.
 

@@ -95,10 +95,14 @@ export function toggleSides(layout, ids = ["menu", "inbox"]) {
 
 // Tree sessions held up by a prompt (workspace trust, a permission dialog, any question), most senior first
 export function blockedSessions(tree) {
-  return [];
+  const rank = (s) => ROLES.indexOf(s.role);
+  return (tree?.sessions ?? [])
+    .filter((s) => s.status === "blocked")
+    .sort((a, b) => rank(a) - rank(b) || byName(a, b));
 }
 
 // The inbox badge: open asks plus blocked sessions, or null when nothing needs the person
 export function inboxBadge(asks, blocked) {
-  return null;
+  const n = (asks?.length ?? 0) + (blocked?.length ?? 0);
+  return n ? String(n) : null;
 }
