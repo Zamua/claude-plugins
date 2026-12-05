@@ -227,8 +227,12 @@ describe("answers as MCP events", () => {
   test("the events polyfill is pointed at that server alone, with state and wakes of the session's own", () => {
     expect(envOf(glasses().hc)).toMatchObject({
       MCP_EVENTS_CONFIG: "/state/mcp/glasses.json", MCP_EVENTS_SERVERS: "herdr-tree",
-      MCP_EVENTS_STATE: "/state/mcp-events/glasses", MCP_EVENTS_WAKE_GAP_S: "0",
+      MCP_EVENTS_STATE: "/state/mcp-events/glasses",
     });
+  });
+
+  test("answers wake the session at once, never throttled: no gap, no hourly cap, no batching wait", () => {
+    expect(envOf(glasses().hc)).toMatchObject({ MCP_EVENTS_WAKE_GAP_S: "0", MCP_EVENTS_WAKES_PER_HOUR: "0", MCP_EVENTS_BATCH_MS: "0" });
   });
 
   test("the role prompt says to watch ask.answered at start", () => {
