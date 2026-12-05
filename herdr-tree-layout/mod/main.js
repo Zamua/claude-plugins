@@ -13,11 +13,15 @@ import {
   agents, checking, closeOverlay, exec, focused, home, layout, nextCommand, openOverlay, panes, props, readTextFile, run, setAgentOrder,
   setBadge, terminals, theme, watchFolder,
 } from "herdr";
-import { blockedSessions, buildTree, cyclePane, inboxBadge, toggleSides, findNode, isFinishedToast, openAsks, otherAgents, railClick } from "./model.js";
+import { blockedSessions, buildTree, cyclePane, inboxBadge, toggleSides, findNode, isFinishedToast, openAsks, otherAgents, projectSummary, railClick, statusLabel } from "./model.js";
 
 const ICON = (name) => `mods/herdr-tree/${name}.svg`;
-const ROW = 26;
-const GUIDE = 12;
+const ROW = 36; // root and other rows
+const LEAD = 50; // a coordinator: name over its summary
+const WORKER = 34;
+const GUIDE = 18;
+const GUIDE_AT = 18; // under the middle of the coordinator's icon
+const PAD = 10;
 const WORD = { working: "working", done: "finished", idle: "idle", blocked: "needs you: a dialog is open" };
 const RAIL = [{ id: "agents", icon: "agents", label: "Agents" }];
 
@@ -35,21 +39,25 @@ function age(iso) {
   return h < 24 ? `${h}h` : `${Math.floor(h / 24)}d`;
 }
 
-// One indent step of the tree's lines: "│" passes by, "├" branches off, "└" ends, "" is blank
-function guide(t, kind) {
-  const color = t.input;
-  return v_flex().w(GUIDE).h(ROW).flex_none()
-    .child(div().w(GUIDE - 3).h(ROW / 2)
-      .when(kind !== "", (el) => el.border_l(1).border_color(color))
-      .when(kind === "├" || kind === "└", (el) => el.border_b(1).border_color(color).when(kind === "└", (el) => el.rounded_bl(4))))
-    .child(div().h(ROW / 2).when(kind === "│" || kind === "├", (el) => el.border_l(1).border_color(color)));
+// The vertical line from a coordinator down past its workers: "├" branches off, "└" ends
+function guide(t, kind, h) {
+  const color = t.border;
+  const reach = 14; // up into the gap under the coordinator's icon, or the worker above
+  return v_flex().w(GUIDE).h(h).flex_none().ml(GUIDE_AT)
+    .child(div().w(GUIDE - 4).h(h / 2 + reach).mt(-reach).border_l(1).border_b(1).border_color(color).when(kind === "└", (el) => el.rounded_bl(6)))
+    .child(div().h(h / 2).when(kind === "├", (el) => el.border_l(1).border_color(color)));
 }
 
-function glyph(t, id, status) {
-  const box = h_flex().id(`g-${id}`).w(16).h(ROW).flex_none().items_center().justify_center();
-  if (status === "blocked") return box.tooltip(WORD.blocked).child(div().text_size(13).font_bold().text_color(t.blocked).child("!"));
-  if (status === "working") return box.tooltip(WORD.working).child(svg(ICON("spinner")).size(10).text_color(t.working).spin(900));
-  return box.tooltip(WORD[status] ?? status).child(div().size(5).rounded_full().bg(status === "done" ? t.done : t.dim));
+// The status at a row's end: a red pill when blocked, a spinner and word when working, a quiet word otherwise
+function pill(t, id, status) {
+  const box = h_flex().id(`s-${id}`).h(22).flex_none().gap(6).items_center().rounded_full().text_size(11.5);
+  if (status === "blocked") return box.px(9).bg(t.blocked + "33").text_color(t.blocked).font_semibold().tooltip(WORD.blocked)
+    .child(div().size(6).rounded_full().bg(t.blocked)).child(statusLabel(status));
+  if (status === "working") return box.px(4).text_color(t.working).tooltip(WORD.working)
+    .child(svg(ICON("spinner")).size(11).text_color(t.working).spin(900)).child(statusLabel(status));
+  if (status === "done") return box.px(4).text_color(t.muted).tooltip(WORD.done)
+    .child(div().size(6).rounded_full().bg(t.done)).child(statusLabel(status));
+  return box.px(4).text_color(t.dim).tooltip(WORD.idle).child(statusLabel(status));
 }
 
 const button = (t, id, label, primary, action) => h_flex().id(id).h(30).px(12).items_center().rounded(7).cursor_pointer()
@@ -57,8 +65,8 @@ const button = (t, id, label, primary, action) => h_flex().id(id).h(30).px(12).i
   .text_color(primary ? t.solid_foreground : t.foreground).text_size(12.5).font_medium()
   .hover((el) => el.opacity(0.88)).on_click(action).child(label);
 
-const header = (t, title, extra) => h_flex().h(40).flex_none().px(14).gap(8).items_center()
-  .child(div().flex_1().text_size(12).font_semibold().text_color(t.muted).child(title))
+const header = (t, title, extra) => h_flex().h(52).flex_none().px(18).gap(8).items_center()
+  .child(div().flex_1().text_size(15).font_semibold().text_color(t.foreground).child(title))
   .when(Boolean(extra), (el) => el.child(extra));
 
 export default class HerdrTree extends View {
@@ -132,73 +140,76 @@ export default class HerdrTree extends View {
     const shown = focused()?.terminal;
     const order = [];
     const rows = [];
-    const row = (id, address) => {
+    const row = (id, address, h = ROW) => {
       if (address) order.push(address);
-      return h_flex().id(id).h(ROW).flex_none().mx(6).pl(8).pr(4).items_center().rounded(6)
+      return h_flex().id(id).h(h).flex_none().mx(8).pl(PAD).pr(8).gap(10).items_center().rounded(8)
         .when(Boolean(address) && address === shown, (el) => el.bg(t.selected))
         .hover((el) => el.bg(t.hover))
         .when(Boolean(address), (el) => el.cursor_pointer().on_click(() => focus(address)));
     };
-    const name = (text, color, strong) => div().flex_1().min_w(0).truncate().text_size(12.5).text_color(color)
+    const icon = (file, color, size = 16) => h_flex().w(16).flex_none().justify_center().child(svg(ICON(file)).size(size).text_color(color));
+    const name = (text, color, size, strong) => div().flex_1().min_w(0).truncate().text_size(size).text_color(color)
       .when(strong, (el) => el.font_medium()).child(text);
 
     if (m.root) {
       rows.push(row("r-root", m.root.address)
-        .child(svg(ICON("agents")).size(13).flex_none().mr(7).text_color(t.foreground))
-        .child(name(m.root.name, t.foreground, true))
-        .child(div().w(16).flex_none())
-        .child(glyph(t, "root", m.root.status)));
+        .child(icon("agents", t.foreground))
+        .child(name(m.root.name, t.foreground, 14, true))
+        .child(pill(t, "root", m.root.status)));
     } else {
       const label = this.starting ? "Starting…" : this.mainRecord ? "Reopen main" : "Start main";
       rows.push(row("r-start", null).cursor_pointer().on_click((_e, cx) => this.startMain(cx))
-        .child(svg(ICON("agents")).size(13).flex_none().mr(7).text_color(t.accent))
-        .child(name(label, t.accent, true)));
-      if (this.startError) rows.push(div().mx(14).my(2).text_size(11.5).text_color(t.blocked).whitespace_normal().child(this.startError));
+        .child(icon("agents", t.accent))
+        .child(name(label, t.accent, 14, true)));
+      if (this.startError) rows.push(div().mx(18).my(4).text_size(12).text_color(t.blocked).whitespace_normal().child(this.startError));
     }
 
-    m.projects.forEach((p, i) => {
-      const last = i === m.projects.length - 1;
+    m.projects.forEach((p) => {
       const open = !this.folded.has(p.name);
       const blocked = p.lead?.status === "blocked" || (!open && p.workers.some((w) => w.status === "blocked"));
-      const fold = p.workers.length === 0 ? div().w(16).flex_none()
-        : div().id(`f-${p.name}`).w(16).h(ROW).flex_none().flex().items_center().justify_center().rounded(4)
-          .text_color(t.dim).hover((el) => el.text_color(t.foreground))
+      const fold = p.workers.length === 0 ? null
+        : div().id(`f-${p.name}`).size(22).flex_none().flex().items_center().justify_center().rounded(6)
+          .text_color(t.dim).hover((el) => el.bg(t.hover).text_color(t.foreground))
           .on_click((_e, cx) => {
             cx.stop_propagation();
             open ? this.folded.add(p.name) : this.folded.delete(p.name);
             localStorage.setItem("folded", JSON.stringify([...this.folded]));
             cx.notify();
           })
-          .child(svg(ICON(open ? "chevron-down" : "chevron-right")).size(11));
-      rows.push(row(`r-p-${p.name}`, p.lead?.address)
-        .child(guide(t, last ? "└" : "├"))
-        .child(name(p.lead ? p.name : `${p.name} (no coordinator)`, p.lead ? t.foreground : t.dim, true))
-        .child(fold)
-        .child(glyph(t, `p-${p.name}`, blocked ? "blocked" : open ? p.lead?.status ?? "idle" : p.status)));
+          .child(svg(ICON(open ? "chevron-down" : "chevron-right")).size(13));
+      rows.push(div().h(10).flex_none());
+      rows.push(row(`r-p-${p.name}`, p.lead?.address, LEAD)
+        .child(icon("project", p.lead ? t.accent : t.dim))
+        .child(v_flex().flex_1().min_w(0).gap(2)
+          .child(name(p.lead ? p.name : `${p.name} (no coordinator)`, p.lead ? t.foreground : t.dim, 14, true))
+          .child(div().truncate().text_size(11.5).text_color(t.dim).child(projectSummary(p))))
+        .when(Boolean(fold), (el) => el.child(fold))
+        .child(pill(t, `p-${p.name}`, blocked ? "blocked" : open ? p.lead?.status ?? "idle" : p.status)));
       if (!open) return;
-      p.workers.forEach((w, j) => rows.push(row(`r-w-${w.address}`, w.address)
-        .child(guide(t, last ? "" : "│"))
-        .child(guide(t, j === p.workers.length - 1 ? "└" : "├"))
-        .child(name(w.name, w.status === "idle" ? t.dim : t.muted, false))
-        .child(div().w(16).flex_none())
-        .child(glyph(t, `w-${w.address}`, w.status))));
+      p.workers.forEach((w, j) => rows.push(row(`r-w-${w.address}`, w.address, WORKER)
+        .pl(0).gap(8)
+        .child(guide(t, j === p.workers.length - 1 ? "└" : "├", WORKER))
+        .child(icon("worker", w.status === "idle" ? t.dim : t.muted, 14))
+        .child(name(w.name, w.status === "idle" ? t.muted : t.foreground, 13, false))
+        .child(pill(t, `w-${w.address}`, w.status))));
     });
 
     // Agents outside the tree (one started by hand, say) stay reachable, since this replaces the spaces list
     const others = otherAgents(agents(), m);
     if (others.length) {
-      rows.push(div().pl(14).pt(12).pb(3).text_size(11).text_color(t.dim).child("Other agents"));
+      rows.push(div().pl(18).pt(18).pb(6).text_size(12).font_medium().text_color(t.dim).child("Other agents"));
       for (const a of others) {
         rows.push(row(`r-o-${a.address}`, a.address)
-          .child(name(a.title || a.tab_name || a.address, t.muted, false))
-          .child(div().w(16).flex_none())
-          .child(glyph(t, `o-${a.address}`, a.status)));
+          .child(icon("worker", t.dim, 14))
+          .child(name(a.title || a.tab_name || a.address, t.muted, 13, false))
+          .child(pill(t, `o-${a.address}`, a.status)));
       }
     }
     setAgentOrder(order);
+    const count = m.sessions.length ? div().text_size(12).text_color(t.dim).child(String(m.sessions.length)) : null;
     return v_flex().id("agents").size_full().min_h(0).bg(t.chrome).text_color(t.foreground)
-      .child(header(t, "Agents"))
-      .child(v_flex().id("agent-list").flex_1().min_h(0).pb(8).overflow_y_scrollbar().children(rows));
+      .child(header(t, "Agents", count))
+      .child(v_flex().id("agent-list").flex_1().min_h(0).pt(2).pb(12).overflow_y_scrollbar().children(rows));
   }
 
   // ---- rail ---------------------------------------------------------------------------------

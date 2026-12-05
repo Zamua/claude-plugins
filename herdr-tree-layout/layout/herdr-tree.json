@@ -31,9 +31,9 @@
       "type": "stack",
       "active": "agents",
       "size": {
-        "px": 260
+        "px": 290
       },
-      "min": 200,
+      "min": 240,
       "max": 480,
       "background": "chrome",
       "children": [
