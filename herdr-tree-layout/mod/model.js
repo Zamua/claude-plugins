@@ -106,3 +106,19 @@ export function inboxBadge(asks, blocked) {
   const n = (asks?.length ?? 0) + (blocked?.length ?? 0);
   return n ? String(n) : null;
 }
+
+// The sidebar's word for a status
+const LABEL = { working: "working", blocked: "blocked", idle: "idle", done: "finished" };
+export const statusLabel = (status) => LABEL[status] ?? "idle";
+
+// A coordinator's second line: "3 workers · 1 blocked · 2 working", most urgent first, idle left out
+export function projectSummary(p) {
+  const workers = p?.workers ?? [];
+  if (!workers.length) return "no workers";
+  const parts = [`${workers.length} worker${workers.length === 1 ? "" : "s"}`];
+  for (const s of ["blocked", "working", "done"]) {
+    const n = workers.filter((w) => statusOf(w) === s).length;
+    if (n) parts.push(`${n} ${statusLabel(s)}`);
+  }
+  return parts.join(" · ");
+}
