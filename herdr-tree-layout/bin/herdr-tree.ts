@@ -10,6 +10,7 @@ import { DEFAULT_DELIVERY, DELIVERIES, deliveryFrom, hcSendDelivery, mcpEventsDe
 import { decide, hookOutput } from "../lib/guard";
 import { decideStop, stopOutput } from "../lib/stop";
 import { app, asksDir, hc, live, paths, recordsDir, run } from "../lib/host";
+import { isWatching } from "../lib/watches";
 import { plan, type Caller, type Model, type Record } from "../lib/start";
 import { ROLES, type Role, type Session } from "../lib/tree";
 
@@ -94,7 +95,7 @@ async function start(positionals: string[], values: any, resume: boolean) {
     { role: role as Role, name, project: values.project, cwd: values.cwd ?? (role === "root" ? paths.home : process.cwd()), brief: values.brief, resume },
     {
       caller: caller(), live: tree.sessions, liveNames: tree.names, models: await models(), prompts, records: await records(),
-      cli: paths.cli, home: paths.home, stateHome: process.env.HERDR_TREE_HOME, stateDir: paths.state, ...(await deliveryConfig()),
+      cli: paths.cli, home: paths.home, stateHome: process.env.HERDR_TREE_HOME, stateDir: paths.state, isWatching, ...(await deliveryConfig()),
       newId: (kind) => `${kind}${hex()}`, uuid: () => crypto.randomUUID(),
     },
   );

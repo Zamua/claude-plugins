@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, test } from "bun:test";
 import { createHash } from "crypto";
-import { mkdir, mkdtemp, writeFile } from "fs/promises";
+import { mkdir, mkdtemp, realpath, symlink, writeFile } from "fs/promises";
 import { tmpdir } from "os";
 import { join } from "path";
 import { isWatching } from "../lib/watches";
@@ -28,6 +28,14 @@ describe("an existing ask.answered watch", () => {
     await save("/w/rokid", [watch({ server: "other" }), watch({ event: "x" }), watch({ status: "ended" })]);
     await save("/w/other", [watch()]);
     expect(isWatching(state, "/w/rokid")).toBe(false);
+  });
+
+  test("a folder reached through a symlink is keyed by its real path, as Claude Code's CLAUDE_PROJECT_DIR is", async () => {
+    const real = await realpath(await mkdtemp(join(tmpdir(), "real-")));
+    const link = join(await mkdtemp(join(tmpdir(), "link-")), "w");
+    await symlink(real, link);
+    await save(real, [watch()]);
+    expect(isWatching(state, link)).toBe(true);
   });
 
   test("no state yet, or unreadable state, is not watching", async () => {

@@ -111,16 +111,23 @@ const WATCH = "\n\nThe person's answers to your inbox asks arrive as MCP events 
   "At the start of the session, before anything else, call watch_event for herdr-tree's ask.answered event, once. " +
   "When an event wakes you, read it with get_event.";
 
+// The first turn of a session resumed, or started without a brief, that does not watch yet: a saved
+// watch resumes by itself when the session starts, and a second watch_event would add a duplicate
+const WATCH_NOW = "Check list_watches for a watch on herdr-tree's ask.answered event. If there is none, call watch_event for it, once. " +
+  "Then wait: do nothing more until a message or an event arrives.";
+
 function eventsLaunch(name: string, ctx: StartContext, env: { [k: string]: string }) {
   if (!ctx.stateDir) throw new Error("mcp-events delivery needs the state folder.");
   const config = `${ctx.stateDir}/mcp/${name}.json`;
   const server = { command: ctx.cli, args: ["mcp"], env };
+  const state = `${ctx.stateDir}/mcp-events/${name}`;
   return {
+    isWatching: (cwd: string) => ctx.isWatching?.(state, cwd) ?? false,
     files: [{ path: config, content: `${JSON.stringify({ mcpServers: { "herdr-tree": server } }, null, 2)}\n` }],
     claude: ["--mcp-config", config, ...(ctx.pluginDirs ?? []).flatMap((d) => ["--plugin-dir", d])],
     env: {
       MCP_EVENTS_CONFIG: config, MCP_EVENTS_SERVERS: "herdr-tree",
-      MCP_EVENTS_STATE: `${ctx.stateDir}/mcp-events/${name}`,
+      MCP_EVENTS_STATE: state,
       // Answers wake the session at once and are never throttled. In AgentPolyfill c7c888b, 0 turns
       // off the per-watch gap and the hourly cap (core/src/wake.ts:14-15, 39-44, 169), and the batch
       // wait is a plain timeout of BATCH_MS (claude-code/src/helper.ts:101, 139-146)
@@ -178,7 +185,7 @@ export function plan(req: StartRequest, ctx: StartContext): Plan {
     "--append-system-prompt", prompt,
     "--settings", JSON.stringify(settings),
     ...(events?.claude ?? []),
-    ...(req.brief && !record ? [req.brief] : []),
+    ...(req.brief && !record ? [req.brief] : events && !events.isWatching(cwd) ? [WATCH_NOW] : []),
   ];
   const hc = [
     "run", "--bg", "--json", "--no-parent", "--no-notify", "--keep", "--name", name, "--cwd", cwd,
