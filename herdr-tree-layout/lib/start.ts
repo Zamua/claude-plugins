@@ -116,10 +116,16 @@ const WATCH = "\n\nThe person's answers to your inbox asks arrive as MCP events 
 const WATCH_NOW = "Check list_watches for a watch on herdr-tree's ask.answered event. If there is none, call watch_event for it, once. " +
   "Then wait: do nothing more until a message or an event arrives.";
 
-function eventsLaunch(name: string, ctx: StartContext, env: { [k: string]: string }) {
+// The server learns whose it is from its args, never its env: the polyfill redacts every env value of
+// a stdio server as a secret (AgentPolyfill c7c888b, claude-code/src/helper.ts:302), and would blank
+// "main", "rokid" or "project" wherever they appear in an event. It redacts no args.
+function eventsLaunch(name: string, ctx: StartContext, who: { role: Role; project: string; parent: string }) {
   if (!ctx.stateDir) throw new Error("mcp-events delivery needs the state folder.");
   const config = `${ctx.stateDir}/mcp/${name}.json`;
-  const server = { command: ctx.cli, args: ["mcp"], env };
+  const server = {
+    command: ctx.cli,
+    args: ["mcp", "--name", name, "--role", who.role, "--project", who.project, "--parent", who.parent, "--home", ctx.stateDir],
+  };
   const state = `${ctx.stateDir}/mcp-events/${name}`;
   return {
     isWatching: (cwd: string) => ctx.isWatching?.(state, cwd) ?? false,
@@ -171,7 +177,7 @@ export function plan(req: StartRequest, ctx: StartContext): Plan {
     ...(ctx.stateHome ? { HERDR_TREE_HOME: ctx.stateHome } : {}),
   };
   const model = ctx.models[role];
-  const events = ctx.delivery === "mcp-events" && role !== "worker" ? eventsLaunch(name, ctx, env) : null;
+  const events = ctx.delivery === "mcp-events" && role !== "worker" ? eventsLaunch(name, ctx, { role, project, parent }) : null;
   const prompt = renderRole(ctx.prompts[role], { name, role, project, parent, cli: ctx.cli }) + (events?.prompt ?? "");
   const settings = {
     hooks: {

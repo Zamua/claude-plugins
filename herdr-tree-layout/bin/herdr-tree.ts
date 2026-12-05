@@ -30,7 +30,8 @@ const USAGE = `herdr-tree: the agent tree in Herdr
   close <id>                              withdraw an ask the person answered some other way
   guard                                   the SendMessage hook: messages follow the tree
   stop-guard                              the Stop hook: a question for the person goes to the inbox
-  mcp                                     this session's MCP server: ask tools and answer events (stdio)`;
+  mcp [--name <n> --role <r> --project <p> --parent <p> --home <dir>]
+                                          this session's MCP server: ask tools and answer events (stdio)`;
 
 const DEFAULT_MODELS: { [r in Role]: Model } = {
   root: { model: "claude-opus-5-5", effort: "medium", permissionMode: "bypassPermissions" },
@@ -156,6 +157,7 @@ async function main() {
       project: { type: "string" }, cwd: { type: "string" }, brief: { type: "string" },
       detail: { type: "string" }, option: { type: "string", multiple: true }, recommend: { type: "string" },
       link: { type: "string", multiple: true }, all: { type: "boolean" }, json: { type: "boolean" },
+      name: { type: "string" }, role: { type: "string" }, parent: { type: "string" }, home: { type: "string" },
     },
   });
 
@@ -219,7 +221,11 @@ async function main() {
     case "mcp": {
       // Loaded here only: the MCP SDK stays out of the guard hook and the other commands
       const [{ serveStdio }, { createServer }] = await Promise.all([import("@modelcontextprotocol/server/stdio"), import("../lib/mcp")]);
-      serveStdio(() => createServer({ dir: asksDir(), me: caller() }));
+      // Who it serves comes as args (start.ts says why); TREE_* is the fallback for a hand-run server
+      const role = values.role as Role;
+      const me = values.name && ROLES.includes(role) ? { name: values.name, role, project: values.project ?? "" } : caller();
+      const dir = values.home ? join(values.home, "asks") : asksDir();
+      serveStdio(() => createServer({ dir, me }));
       return;
     }
     case undefined:
