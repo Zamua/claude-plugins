@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, test } from "bun:test";
 import { mkdtemp, readdir } from "fs/promises";
 import { tmpdir } from "os";
 import { join } from "path";
-import { answerAsk, closeAsk, createAsk, deliveryText, listAsks, targetOf } from "../lib/asks";
+import { answerAsk, audience, closeAsk, createAsk, deliveryText, listAsks } from "../lib/asks";
 import type { Session } from "../lib/tree";
 
 const rokid = { name: "rokid", role: "project" as const, project: "rokid" };
@@ -83,10 +83,33 @@ describe("delivering an answer", () => {
     expect(deliveryText(done)).toBe('[inbox A1] You asked: "Which SDK?" The person answered: Glasses SDK');
   });
 
-  test("it goes to the live session that asked", () => {
-    const live: Session[] = [{ address: "t5", name: "rokid", role: "project", project: "rokid", parent: "main", space: "", tab: "", status: "idle", created: 0 }];
-    const ask = { id: "A1", from: "rokid", role: "project" as const, project: "rokid", title: "x", options: [], created: "", status: "answered" as const };
-    expect(targetOf(ask, live)).toBe("t5");
-    expect(targetOf({ ...ask, from: "gone" }, live)).toBeNull();
+  test("Main reads who asked, which ask it was and what the person chose", async () => {
+    const a = await createAsk(dir, { title: "Which SDK?" }, rokid, at(0));
+    const done = await answerAsk(dir, a.id, "Glasses SDK", at(1));
+    expect(deliveryText(done, false)).toBe('[inbox A1] rokid asked: "Which SDK?" The person answered: Glasses SDK');
+  });
+});
+
+describe("who learns of an answer", () => {
+  const s = (address: string, name: string, role: Session["role"], created = 0): Session =>
+    ({ address, name, role, project: role === "root" ? "main" : name, parent: "", space: "", tab: "", status: "idle", created });
+  const ask = { id: "A1", from: "rokid", role: "project" as const, project: "rokid", title: "x", options: [], created: "", status: "answered" as const };
+  const who = (readers: { session: Session; asker: boolean }[]) => readers.map((r) => [r.session.address, r.asker]);
+
+  test("the asker and Main", () => {
+    expect(who(audience(ask, [s("t1", "main", "root"), s("t5", "rokid", "project"), s("t7", "other", "project")]))).toEqual([["t5", true], ["t1", false]]);
+  });
+
+  test("Main reads its own answer once", () => {
+    expect(who(audience({ ...ask, from: "main", role: "root", project: "main" }, [s("t1", "main", "root"), s("t5", "rokid", "project")]))).toEqual([["t1", true]]);
+  });
+
+  test("Main still hears when the asker is gone", () => {
+    expect(who(audience({ ...ask, from: "gone" }, [s("t1", "main", "root")]))).toEqual([["t1", false]]);
+  });
+
+  test("the newest session of each, as a restart leaves the old one briefly alive", () => {
+    const live = [s("t1", "main", "root", 1), s("t2", "main2", "root", 5), s("t5", "rokid", "project", 1), s("t6", "rokid", "project", 9)];
+    expect(who(audience(ask, live))).toEqual([["t6", true], ["t2", false]]);
   });
 });

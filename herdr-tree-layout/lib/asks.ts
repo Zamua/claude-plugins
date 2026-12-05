@@ -108,8 +108,19 @@ export function closeAsk(dir: string, id: string, now = new Date()): Promise<Ask
   return resolve(dir, id, { status: "closed", resolved: now.toISOString() });
 }
 
-// What lands in the asking session's chat once the person answers
-export function deliveryText(ask: Ask): string {
+// Who learns of an answer: the session that asked, and Main, which hears of every answer the person
+// gives. One reader per session, so Main asking reads its answer once.
+export interface Reader {
+  session: Session;
+  asker: boolean;
+}
+
+export function audience(ask: Ask, live: Session[]): Reader[] {
+  return [];
+}
+
+// What a reader is told once the person answers: the asker its own question, Main someone else's
+export function deliveryText(ask: Ask, asker = true): string {
   return `[inbox ${ask.id}] You asked: "${ask.title}" The person answered: ${ask.answer ?? ""}`;
 }
 
