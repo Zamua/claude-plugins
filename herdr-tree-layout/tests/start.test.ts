@@ -3,9 +3,9 @@ import { plan, renderRole, type StartContext } from "../lib/start";
 import { sessionOf, newest, type Session } from "../lib/tree";
 
 const models = {
-  root: { model: "claude-opus-5-5", effort: "medium" },
-  project: { model: "claude-opus-5-5", effort: "medium" },
-  worker: { model: "claude-sonnet-5-5", effort: "medium" },
+  root: { model: "claude-opus-5-5", effort: "medium", permissionMode: "bypassPermissions" },
+  project: { model: "claude-opus-5-5", effort: "medium", permissionMode: "bypassPermissions" },
+  worker: { model: "claude-sonnet-5-5", effort: "medium", permissionMode: "bypassPermissions" },
 };
 const prompts = {
   root: "root {{name}}",
@@ -160,10 +160,17 @@ describe("names, models and prompts", () => {
   });
 
   test("each role runs the model its config names", () => {
-    const m = { ...models, worker: { model: "claude-haiku-5-5", effort: "low" } };
+    const m = { ...models, worker: { model: "claude-haiku-5-5", effort: "low", permissionMode: "bypassPermissions" } };
     const c = claudeArgs(plan({ role: "worker", name: "w1", cwd: "/w" }, ctx({ caller: fromRokid, models: m })).hc);
     expect(after(c, "--model")).toBe("claude-haiku-5-5");
     expect(after(c, "--effort")).toBe("low");
+  });
+
+  test("each role runs in the permission mode its config names", () => {
+    const c = claudeArgs(plan({ role: "worker", name: "w1", cwd: "/w" }, ctx({ caller: fromRokid })).hc);
+    expect(after(c, "--permission-mode")).toBe("bypassPermissions");
+    const m = { ...models, worker: { ...models.worker, permissionMode: "auto" } };
+    expect(after(claudeArgs(plan({ role: "worker", name: "w1", cwd: "/w" }, ctx({ caller: fromRokid, models: m })).hc), "--permission-mode")).toBe("auto");
   });
 
   test("the role prompt is appended with the session's place in the tree filled in", () => {
