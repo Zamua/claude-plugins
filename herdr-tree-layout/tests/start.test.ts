@@ -182,11 +182,20 @@ describe("names, models and prompts", () => {
     expect(renderRole("{{a}} and {{a}} but {{b}}", { a: "x" })).toBe("x and x but {{b}}");
   });
 
-  test("the messaging guard is the session's SendMessage hook", () => {
-    const c = claudeArgs(plan({ role: "worker", name: "w1", cwd: "/w" }, ctx({ caller: fromRokid })).hc);
-    expect(JSON.parse(after(c, "--settings"))).toEqual({
-      hooks: { PreToolUse: [{ matcher: "SendMessage", hooks: [{ type: "command", command: "'/bin/herdr-tree' guard" }] }] },
-    });
+  test("every session gets the messaging guard on SendMessage and the asks guard on Stop", () => {
+    const sessions = [
+      plan({ role: "root", name: "main", cwd: "/w" }, ctx({ live: [], liveNames: [] })),
+      plan({ role: "project", name: "inkframe", cwd: "/w" }, ctx({ caller: fromMain })),
+      plan({ role: "worker", name: "w1", cwd: "/w" }, ctx({ caller: fromRokid })),
+    ];
+    for (const p of sessions) {
+      expect(JSON.parse(after(claudeArgs(p.hc), "--settings"))).toEqual({
+        hooks: {
+          PreToolUse: [{ matcher: "SendMessage", hooks: [{ type: "command", command: "'/bin/herdr-tree' guard" }] }],
+          Stop: [{ hooks: [{ type: "command", command: "'/bin/herdr-tree' stop-guard" }] }],
+        },
+      });
+    }
   });
 });
 
