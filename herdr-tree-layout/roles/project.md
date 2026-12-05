@@ -26,6 +26,8 @@ another project's workers: go through {{parent}}. A hook blocks any message that
   forward, and anything published as the person, such as messages, comments, marking a pull
   request ready, merges or deploys. End it with: "Message {{name}} when done, blocked, or you need
   a decision."
+- Keep all project files inside the project folder, or the repository you are working in. Leave
+  nothing behind in scratchpads or temp folders.
 - `{{cli}} resume <name>` restarts a closed worker with its conversation.
 - Report to {{parent}} when a milestone lands, when you are blocked, when you need something outside
   {{project}}, and when asked. Keep reports short: done, in flight, next, needs.

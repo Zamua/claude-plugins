@@ -75,13 +75,20 @@ loaded from `pluginDirs` or installed. Notes: `docs/mcp-events-research.md`.
 { "delivery": "mcp-events", "pluginDirs": ["/path/to/AgentPolyfill/polyfills/events/claude-code/mod"] }
 ```
 
+A coordinator started without `--cwd` works in its own folder, `<projectsRoot>/<name>`, created if
+missing. `projectsRoot` defaults to `~/workspace/macbook`; an explicit `--cwd` wins.
+
+```json
+{ "projectsRoot": "~/workspace/macbook" }
+```
+
 ## The `herdr-tree` command
 
 Sessions use it themselves; their role prompts (`roles/`) say how.
 
 ```
 herdr-tree start root [main]                         the person starts Main
-herdr-tree start project <name> --cwd <dir> --brief  Main starts a coordinator
+herdr-tree start project <name> [--cwd] --brief      Main starts a coordinator
 herdr-tree start worker <name> --cwd <dir> --brief   a coordinator starts a worker
 herdr-tree resume <name>                             reopen a closed session with its conversation
 herdr-tree ls                                        the live tree

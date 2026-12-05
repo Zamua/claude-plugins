@@ -17,7 +17,7 @@ import { ROLES, type Role, type Session } from "../lib/tree";
 const USAGE = `herdr-tree: the agent tree in Herdr
 
   start root [main]                       the person starts Main, the root
-  start project <name> --cwd <dir> [--brief <text>]
+  start project <name> [--cwd <dir>] [--brief <text>]
                                           Main starts a project coordinator
   start worker <name> --cwd <dir> [--project <p>] [--brief <text>]
                                           a coordinator starts a worker in its project
@@ -93,13 +93,14 @@ async function start(positionals: string[], values: any, resume: boolean) {
   const tree = await live();
   const prompts = Object.fromEntries(await Promise.all(ROLES.map(async (r) => [r, await readFile(join(paths.roles, `${r}.md`), "utf8")]))) as { [r in Role]: string };
   const p = plan(
-    { role: role as Role, name, project: values.project, cwd: values.cwd ?? (role === "root" ? paths.home : process.cwd()), brief: values.brief, resume },
+    { role: role as Role, name, project: values.project, cwd: values.cwd ?? (role === "root" ? paths.home : role === "project" ? undefined : process.cwd()), brief: values.brief, resume },
     {
       caller: caller(), live: tree.sessions, liveNames: tree.names, models: await models(), prompts, records: await records(),
-      cli: paths.cli, home: paths.home, stateHome: process.env.HERDR_TREE_HOME, stateDir: paths.state, isWatching, ...(await deliveryConfig()),
+      cli: paths.cli, home: paths.home, stateHome: process.env.HERDR_TREE_HOME, stateDir: paths.state, isWatching, projectsRoot: (await readJson(paths.config))?.projectsRoot, ...(await deliveryConfig()),
       newId: (kind) => `${kind}${hex()}`, uuid: () => crypto.randomUUID(),
     },
   );
+  for (const d of p.dirs) await mkdir(d, { recursive: true });
   for (const f of p.files) {
     await mkdir(dirname(f.path), { recursive: true });
     await writeFile(f.path, f.content);

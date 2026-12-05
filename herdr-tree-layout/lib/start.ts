@@ -65,6 +65,8 @@ export interface Plan {
   renames: { command: string; args: { id: string; name: string } }[];
 }
 
+export const DEFAULT_PROJECTS_ROOT = "~/workspace/macbook";
+
 export const NAME = /^[a-z0-9][a-z0-9-]{0,31}$/;
 
 export function renderRole(template: string, vars: { [key: string]: string }): string {
@@ -170,7 +172,10 @@ export function plan(req: StartRequest, ctx: StartContext): Plan {
   if (!project) throw new Error("Give the worker's project: --project <name>.");
   if (!NAME.test(project)) throw new Error(`${project}: project names take lowercase letters, digits and dashes.`);
   const parent = parentOf(role, project, ctx);
-  const cwd = record?.cwd ?? req.cwd ?? ctx.home;
+  // A new project without --cwd gets <projectsRoot>/<project>, created if missing
+  const own = !record && !req.cwd && role === "project";
+  const root = (ctx.projectsRoot ?? DEFAULT_PROJECTS_ROOT).replace(/^~(?=\/|$)/, ctx.home).replace(/\/+$/, "");
+  const cwd = record?.cwd ?? req.cwd ?? (own ? `${root}/${project}` : ctx.home);
   const sid = record?.sid ?? ctx.uuid();
 
   // A project's sessions share a space; each session gets a tab of its own
@@ -213,5 +218,5 @@ export function plan(req: StartRequest, ctx: StartContext): Plan {
     ...Object.entries(labels).flatMap(([k, v]) => ["--label", `${k}=${v}`]),
     "--", "env", ...Object.entries({ ...env, ...events?.env }).map(([k, v]) => `${k}=${v}`), ...claude,
   ];
-  return { hc, files: events?.files ?? [], dirs: [], record: { name, role, project, cwd, sid }, renames };
+  return { hc, files: events?.files ?? [], dirs: own ? [cwd] : [], record: { name, role, project, cwd, sid }, renames };
 }
