@@ -21,6 +21,9 @@ export interface Record {
   project: string;
   cwd: string;
   sid: string;
+  // The Herdr space and tab it was put in, reused on resume while they still exist
+  space?: string;
+  tab?: string;
 }
 
 export interface StartRequest {
@@ -36,6 +39,9 @@ export interface StartContext {
   caller: Caller | null;
   live: Session[];
   liveNames: string[];
+  // Herdr spaces and tabs that still hold a live terminal (any, not only tree sessions)
+  liveSpaces?: string[];
+  liveTabs?: string[];
   models: { [role in Role]: Model };
   prompts: { [role in Role]: string };
   records: { [name: string]: Record };

@@ -383,3 +383,32 @@ describe("project folders", () => {
     expect(p.dirs).toEqual([]);
   });
 });
+
+describe("resuming into the recorded space", () => {
+  const rec = { name: "main", role: "root" as const, project: "main", cwd: "/w", sid: "s1", space: "spold", tab: "tbold" };
+  const resume = (o: Partial<StartContext>) => plan({ name: "main", resume: true }, ctx({ live: [], liveNames: [], records: { main: rec }, ...o }));
+
+  test("a new session records its space and tab", () => {
+    const p = plan({ role: "root", name: "main", cwd: "/w" }, ctx({ live: [], liveNames: [] }));
+    expect(p.record.space).toBe(labels(p.hc)["herdr.space"]);
+    expect(p.record.tab).toBe(labels(p.hc)["herdr.tab"]);
+  });
+
+  test("resume goes back to the recorded space while it still holds terminals, in a new tab", () => {
+    const p = resume({ liveSpaces: ["spold"], liveTabs: [] });
+    expect(labels(p.hc)["herdr.space"]).toBe("spold");
+    expect(labels(p.hc)["herdr.tab"]).toBe("tb-main-new");
+    expect(p.renames.map((r) => r.command)).toEqual(["tab.rename"]);
+    expect(p.record.space).toBe("spold");
+  });
+
+  test("and into the recorded tab when that is still there too", () => {
+    const p = resume({ liveSpaces: ["spold"], liveTabs: ["tbold"] });
+    expect(labels(p.hc)["herdr.tab"]).toBe("tbold");
+  });
+
+  test("a gone space falls back to a new one", () => {
+    const p = resume({ liveSpaces: ["spother"], liveTabs: [] });
+    expect(labels(p.hc)["herdr.space"]).toBe("sp-main-new");
+  });
+});
