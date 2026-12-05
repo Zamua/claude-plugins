@@ -182,7 +182,8 @@ export function plan(req: StartRequest, ctx: StartContext): Plan {
   const settings = {
     hooks: {
       PreToolUse: [{ matcher: "SendMessage", hooks: [{ type: "command", command: `${quote(ctx.cli)} guard` }] }],
-      Stop: [{ hooks: [{ type: "command", command: `${quote(ctx.cli)} stop-guard` }] }],
+      // Coordinators only: Main's chat is read directly, and workers ask their coordinator
+      ...(role === "project" ? { Stop: [{ hooks: [{ type: "command", command: `${quote(ctx.cli)} stop-guard` }] }] } : {}),
     },
   };
   const claude = [

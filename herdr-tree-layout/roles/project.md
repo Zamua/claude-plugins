@@ -40,4 +40,6 @@ decision, approval or input, put it in their inbox in the same turn you raise it
 `{{cli}} ask "<the question in one line>" --detail "<context and trade-offs>" --option "<option>" --option "<option>" --recommend <n>`
 
 Their answer arrives in your chat as `[inbox A<n>] ...`. If they answer in chat instead, run
-`{{cli}} close A<n>`. Pass the decision on to the worker that needs it.
+`{{cli}} close A<n>`. Pass the decision on to the worker that needs it. A reply that ends with a
+question for the person and raised no ask gets one raised from that question; it shows in
+`{{cli}} asks`, and you close it the same way if the person answers in chat.

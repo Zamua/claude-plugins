@@ -8,7 +8,7 @@ import { parseArgs } from "util";
 import { answerAsk, closeAsk, createAsk, listAsks } from "../lib/asks";
 import { DEFAULT_DELIVERY, DELIVERIES, deliveryFrom, hcSendDelivery, mcpEventsDelivery } from "../lib/delivery";
 import { decide, hookOutput } from "../lib/guard";
-import { decideStop, stopOutput } from "../lib/stop";
+import { stopGuard } from "../lib/stop";
 import { app, asksDir, hc, live, paths, recordsDir, run } from "../lib/host";
 import { isWatching } from "../lib/watches";
 import { plan, type Caller, type Model, type Record } from "../lib/start";
@@ -29,7 +29,7 @@ const USAGE = `herdr-tree: the agent tree in Herdr
   answer <id> <answer>                    record the person's answer and send it to the asker and Main
   close <id>                              withdraw an ask the person answered some other way
   guard                                   the SendMessage hook: messages follow the tree
-  stop-guard                              the Stop hook: a question for the person goes to the inbox
+  stop-guard                              the Stop hook: a coordinator's question for the person becomes an ask
   mcp [--name <n> --role <r> --project <p> --parent <p> --home <dir>]
                                           this session's MCP server: ask tools and answer events (stdio)`;
 
@@ -211,11 +211,12 @@ async function main() {
       return;
     }
     case "stop-guard": {
+      // Never blocks the stop and prints nothing: a coordinator's question for the person becomes an ask
       const input = JSON.parse((await new Response(Bun.stdin.stream()).text()) || "{}");
       const role = process.env.TREE_ROLE as Role;
-      if (!ROLES.includes(role) || input?.stop_hook_active) return;
-      const out = stopOutput(decideStop(input, await transcriptTail(input?.transcript_path), { role, parent: process.env.TREE_PARENT }));
-      if (out) console.log(out);
+      const name = process.env.TREE_NAME;
+      if (role !== "project" || !name) return;
+      await stopGuard(asksDir(), input, await transcriptTail(input?.transcript_path), { name, role, project: process.env.TREE_PROJECT ?? "" });
       return;
     }
     case "mcp": {

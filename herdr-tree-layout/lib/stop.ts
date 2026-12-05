@@ -55,18 +55,65 @@ export function raisedAsk(tools: Turn["tools"]): boolean {
     (t.name === "Bash" && ASK_COMMAND.test(String(t.input?.command ?? ""))));
 }
 
+// Who a question is put to: the reader ("you"), or the writer asking leave ("should I", "want me to")
+const ADDRESSED = /\b(you|your|should I|shall I|should we|shall we|can I|may I|want me to|ok to|okay to)\b|^which\b/i;
+// A question passed on from someone else
+const RELAYED = /\b(asks|asked|asking|wants to know|wanted to know|wonders|wondered|says|said|writes|wrote)\b/i;
+// A question the writer answers itself
+const RHETORICAL = /^(why\b|how come\b|so what\b|guess what\b|what (does|did) (this|that|it) mean\b)/i;
+const LIST_ITEM = /^\s*([-*+]|\d+[.)])\s/;
+
+// The final paragraph, or the one before it when the last is only a list (the options of a question)
+function finalParagraph(prose: string): string {
+  const paras = prose.split(/\n\s*\n/).map((p) => p.trim()).filter(Boolean);
+  const last = paras[paras.length - 1] ?? "";
+  const onlyList = last && last.split("\n").every((l) => LIST_ITEM.test(l));
+  return onlyList ? `${paras[paras.length - 2] ?? ""}` : last;
+}
+
 // The question the final paragraph puts to the person, or null. Code, quotes, relayed questions
 // and rhetorical ones don't count: missing a real ask is better than raising a junk one.
-export function questionFor(_text: string): string | null {
-  return null;
+export function questionFor(text: string): string | null {
+  const prose = String(text ?? "")
+    .replace(/```[\s\S]*?(```|$)/g, "\n\n")
+    .replace(/`([^`\n]*)`/g, (_m, code) => code.replace(/\?/g, ""))
+    .replace(/"[^"\n]*"|“[^”\n]*”/g, "a quote")
+    .split("\n").filter((l) => !/^\s*>/.test(l)).join("\n");
+  const sentences = finalParagraph(prose).split(/(?<=[.?!])\s+|\n+/)
+    .map((s) => s.replace(/\*\*|__/g, "").replace(LIST_ITEM, "").trim());
+  const questions = sentences.filter((s) => /\?$/.test(s) && ADDRESSED.test(s) && !RELAYED.test(s) && !RHETORICAL.test(s));
+  const q = questions[questions.length - 1];
+  return q ? q.slice(0, 200) : null;
 }
 
-// The ask to raise for this stop, or null
-export function decideStop(_input: any, _entries: any[], _me: { role?: string }): NewAsk | null {
-  return null;
+const EXCERPT = 600;
+
+// The end of the reply, cut at a paragraph or sentence so it reads cleanly
+function excerpt(text: string): string {
+  const t = text.trim();
+  if (t.length <= EXCERPT) return t;
+  const tail = t.slice(-EXCERPT);
+  const cut = tail.search(/\n\s*\n|(?<=[.?!])\s/);
+  return `…${cut >= 0 ? tail.slice(cut).trimStart() : tail}`;
 }
+
+// The ask to raise for this stop, or null: only a coordinator's, only when the turn raised none
+export function decideStop(input: any, entries: any[], me: { role?: string }): NewAsk | null {
+  if (me.role !== "project") return null;
+  const turn = turnOf(entries);
+  const text = typeof input?.last_assistant_message === "string" ? input.last_assistant_message : turn.text;
+  const title = questionFor(text);
+  if (!title || raisedAsk(turn.tools)) return null;
+  return { title, detail: `Raised from the end of the session's reply:\n\n${excerpt(text)}` };
+}
+
+const same = (a: string) => a.toLowerCase().replace(/[^a-z0-9]+/g, "");
 
 // Decide, skip a question this session already raised, and raise it: the ask, or null
-export async function stopGuard(_dir: string, _input: any, _entries: any[], _me: From): Promise<Ask | null> {
-  return null;
+export async function stopGuard(dir: string, input: any, entries: any[], me: From): Promise<Ask | null> {
+  const ask = decideStop(input, entries, me);
+  if (!ask) return null;
+  const raised = await listAsks(dir, { all: true });
+  if (raised.some((a) => a.from === me.name && same(a.title) === same(ask.title))) return null;
+  return createAsk(dir, ask, me);
 }
