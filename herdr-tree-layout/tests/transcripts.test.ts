@@ -6,9 +6,9 @@ import { findTranscripts, placeTranscript, projectKey, transcriptCopies } from "
 
 describe("where Claude Code keeps a transcript", () => {
   test("the folder key is the cwd with every / and . as a dash", () => {
-    expect(projectKey("/Users/zamua/projects")).toBe("-Users-zamua-projects");
-    expect(projectKey("/Users/zamua/Dropbox/workspace/claude-plugins")).toBe("-Users-zamua-Dropbox-workspace-claude-plugins");
-    expect(projectKey("/Users/zamua/.config/x_y")).toBe("-Users-zamua--config-x-y");
+    expect(projectKey("/Users/z/projects")).toBe("-Users-z-projects");
+    expect(projectKey("/Users/z/Dropbox/workspace/claude-plugins")).toBe("-Users-z-Dropbox-workspace-claude-plugins");
+    expect(projectKey("/Users/z/.config/x_y")).toBe("-Users-z--config-x-y");
   });
 });
 
