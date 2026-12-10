@@ -41,6 +41,8 @@ export interface LaunchSpec {
   events: string[];
   server: { command: string; args: string[] };
   stateDir: string;
+  // The session's history is in a store that predates its own data dir: resume it where it is
+  shared?: boolean;
   // Plugin folders to load (config `pluginDirs`), and whether the session's events client already
   // watches these events (lib/watches.ts)
   pluginDirs: string[];
@@ -53,6 +55,8 @@ export interface Launch {
   argv: string[];
   env: { [key: string]: string };
   files: { path: string; content: string }[];
+  // Symlinks to make first (never replacing what is there), skipped when the target is missing
+  links?: { path: string; target: string }[];
 }
 
 export interface Advice {

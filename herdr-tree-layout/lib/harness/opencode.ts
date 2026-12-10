@@ -10,12 +10,18 @@
 // Instruction sources are left as OpenCode finds them: it reads ~/.claude/CLAUDE.md, CLAUDE.md up the
 // tree and AGENTS.md as it does for the person's own use. Tests and spikes isolate it with a scratch
 // HOME and XDG_*, never by changing the launch.
+//
+// Data and state are the exception: each agent gets its own XDG_DATA_HOME and XDG_STATE_HOME under its
+// session dir. Every automation in one data dir runs in whichever process holds that dir's
+// `automation:leader` lease, and turns are process-local, so agents sharing a dir would wake in the
+// leader's process, with the leader's agent and MCP server. HOME and XDG_CONFIG_HOME stay the person's.
 
 import { Database } from "bun:sqlite";
-import { existsSync } from "fs";
+import { existsSync, readdirSync } from "fs";
 import { homedir } from "os";
 import { join } from "path";
 import { ANSWERED } from "../events";
+import { paths } from "../host";
 import type { Advice, Harness, Launch, LaunchSpec, Turn } from "./port";
 
 export const PLUGIN_DIR = join(import.meta.dir, "..", "..", "opencode-plugin", "herdr-tree");
@@ -57,6 +63,7 @@ function launch(spec: LaunchSpec): Launch {
   const dir = join(stateDir, "opencode", name);
   const config = join(dir, "opencode.jsonc");
   const first = join(dir, "first.txt");
+  const own = ownDirs(dir);
   const settings = {
     ...(model.model ? { model: model.model } : {}),
     default_agent: AGENT,
@@ -68,6 +75,8 @@ function launch(spec: LaunchSpec): Launch {
     argv: ["opencode", "--standalone", ...(model.permissionMode === "bypassPermissions" ? ["--auto"] : []), "--session", sid],
     env: {
       OPENCODE_CONFIG: config,
+      // a session whose history is only in the shared store (before per-agent dirs) resumes there
+      ...(spec.shared ? {} : { XDG_DATA_HOME: own.data, XDG_STATE_HOME: own.state }),
       TREE_HARNESS: "opencode",
       TREE_CLI: spec.cli,
       TREE_SESSION_ID: sid,
@@ -79,28 +88,65 @@ function launch(spec: LaunchSpec): Launch {
       { path: config, content: `${JSON.stringify(settings, null, 2)}\n` },
       { path: first, content: `${spec.brief || WATCH_NOW(spec)}\n` },
     ],
+    // Provider credentials without copying a value: OpenCode 2.5.1 imports auth.json into a new
+    // database once, reading through the link; later changes stay in that database
+    links: spec.shared || !existsSync(sharedAuth()) ? [] : [{ path: join(own.data, "opencode", "auth.json"), target: sharedAuth() }],
   };
 }
 
-// OpenCode's database, where sessions live: one place for every session, whatever its folder
-const database = () => join(process.env.XDG_DATA_HOME ?? join(process.env.HOME ?? homedir(), ".local/share"), "opencode", "opencode.db");
+// Where an agent keeps its own data and state, under its session dir
+const ownDirs = (dir: string) => ({ data: join(dir, "data"), state: join(dir, "state") });
+const dbIn = (data: string) => join(data, "opencode", "opencode.db");
 
-// `--session <id>` creates a session that does not exist, so resume must ask first. A database that
-// cannot be read gives no answer: the session is taken to exist rather than refused.
-async function findSession(sid: string) {
-  const path = database();
-  if (!existsSync(path)) return [{ key: path, mtime: 0, folder: false }];
+// The person's own OpenCode data dir: where sessions lived before agents had dirs of their own
+const sharedData = () => process.env.XDG_DATA_HOME ?? join(process.env.HOME ?? homedir(), ".local/share");
+const sharedAuth = () => join(sharedData(), "opencode", "auth.json");
+const database = () => dbIn(sharedData());
+
+// The databases a session may be in: each agent's own, then the shared one
+function databases(): { path: string; own: boolean }[] {
+  const root = join(paths.state, "opencode");
+  const agents = existsSync(root) ? readdirSync(root).map((n) => dbIn(ownDirs(join(root, n)).data)).filter(existsSync) : [];
+  return [...agents.map((path) => ({ path, own: true })), { path: database(), own: false }];
+}
+
+// The time the session was last updated in a database, null when it has none, undefined when the
+// database cannot be read
+function updated(path: string, sid: string): number | null | undefined {
   try {
     const db = new Database(path, { readonly: true });
     try {
       const row = db.query("select time_updated as t from session_v2 where id = ?").get(sid) as { t?: number } | null;
-      return row ? [{ key: path, mtime: Number(row.t ?? 0), folder: false }] : [];
+      return row ? Number(row.t ?? 0) : null;
     } finally {
       db.close();
     }
   } catch {
-    return [{ key: path, mtime: 0, folder: false }];
+    return undefined;
   }
+}
+
+// `--session <id>` creates a session that does not exist, so resume must ask first. A shared database
+// that is missing or cannot be read gives no answer: the session is taken to exist rather than refused.
+async function findSession(sid: string) {
+  const found: { key: string; mtime: number; folder: boolean }[] = [];
+  let unknown = false;
+  for (const { path, own } of databases()) {
+    if (!existsSync(path)) {
+      unknown ||= !own;
+      continue;
+    }
+    const t = updated(path, sid);
+    if (t === undefined) unknown ||= !own;
+    else if (t !== null) found.push({ key: path, mtime: t, folder: false });
+  }
+  return found.length || !unknown ? found : [{ key: database(), mtime: 0, folder: false }];
+}
+
+// A session that only the shared database holds: it resumes in the shared dir, as it was started
+export async function legacySession(sid: string) {
+  const found = await findSession(sid);
+  return found.length > 0 && found.every((f) => f.key === database());
 }
 
 // The turn that just ended, from the messages `ctx.session.context` returns: back to the last message
@@ -135,7 +181,7 @@ export const opencodeHarness = (): Harness => ({
   newSessionId,
   launch,
   advisor,
-  transcripts: database(),
+  transcripts: join(paths.state, "opencode"),
   findTranscripts: findSession,
   placeTranscript: async (sid) => ({ found: await findSession(sid), copies: [] }),
   // The plugin hands the stop guard the context's messages

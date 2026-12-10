@@ -1,7 +1,9 @@
 import { expect, test, describe } from "bun:test";
-import { readFileSync } from "fs";
+import { Database } from "bun:sqlite";
+import { mkdirSync, mkdtempSync, readFileSync } from "fs";
+import { tmpdir } from "os";
 import { join } from "path";
-import { modelOf, opencode, turnOf } from "../lib/harness/opencode";
+import { legacySession, modelOf, opencode, turnOf } from "../lib/harness/opencode";
 import { harnessById } from "../lib/harness/registry";
 import { raisedAsk } from "../lib/stop";
 import { plan, type StartContext } from "../lib/start";
@@ -118,16 +120,126 @@ describe("the end of a turn", () => {
   });
 });
 
-test("a resume looks for the session, and a missing database gives no answer", async () => {
-  const keep = process.env.XDG_DATA_HOME;
-  process.env.XDG_DATA_HOME = "/nonexistent-xdg";
-  try {
-    // no database: taken to exist, since --session would create it
-    expect((await harnessById("opencode").findTranscripts("ses_x")).length).toBe(1);
-  } finally {
-    if (keep === undefined) delete process.env.XDG_DATA_HOME;
-    else process.env.XDG_DATA_HOME = keep;
-  }
+describe("a data dir of its own per agent", () => {
+  const two = (ctx: Partial<StartContext> = {}) => {
+    const w = (name: string) => plan({ role: "worker", name }, base({ roleHarness: { worker: "opencode" }, ...ctx }));
+    return [w("w1"), w("w2")];
+  };
+  const env = (p: ReturnType<typeof plan>, k: string) => p.hc.find((a) => a.startsWith(`${k}=`))?.slice(k.length + 1);
+
+  test("two workers in one tree get distinct data and state dirs under their session dirs", () => {
+    const [a, b] = two();
+    expect(env(a, "XDG_DATA_HOME")).toBe("/st/opencode/w1/data");
+    expect(env(a, "XDG_STATE_HOME")).toBe("/st/opencode/w1/state");
+    expect(env(b, "XDG_DATA_HOME")).toBe("/st/opencode/w2/data");
+    expect(env(b, "XDG_STATE_HOME")).not.toBe(env(a, "XDG_STATE_HOME"));
+  });
+
+  test("HOME and the config dir stay the person's", () => {
+    const [a] = two();
+    expect(a.hc.some((x) => x.startsWith("HOME=") || x.startsWith("XDG_CONFIG_HOME=") || x.startsWith("XDG_CACHE_HOME="))).toBe(false);
+  });
+
+  test("credentials come through a link to the person's auth.json, never a copy", () => {
+    const home = mkdtempSync(join(tmpdir(), "oc-home-"));
+    mkdirSync(join(home, "opencode"), { recursive: true });
+    Bun.write(join(home, "opencode", "auth.json"), "{}");
+    const keep = process.env.XDG_DATA_HOME;
+    process.env.XDG_DATA_HOME = home;
+    try {
+      const [a] = two();
+      expect(a.links).toEqual([{ path: "/st/opencode/w1/data/opencode/auth.json", target: join(home, "opencode", "auth.json") }]);
+      expect(a.files.some((f) => f.path.endsWith("auth.json"))).toBe(false);
+    } finally {
+      if (keep === undefined) delete process.env.XDG_DATA_HOME;
+      else process.env.XDG_DATA_HOME = keep;
+    }
+  });
+
+  test("no auth.json, no link", () => {
+    const keep = process.env.XDG_DATA_HOME;
+    process.env.XDG_DATA_HOME = "/nonexistent-xdg";
+    try {
+      expect(two()[0].links).toBeUndefined();
+    } finally {
+      if (keep === undefined) delete process.env.XDG_DATA_HOME;
+      else process.env.XDG_DATA_HOME = keep;
+    }
+  });
+
+  test("a session held only by the shared store resumes in it: no dirs of its own, no link", () => {
+    const record = { name: "w1", role: "worker" as const, project: "rokid", cwd: "/old", sid: "ses_old", harness: "opencode" };
+    const p = plan({ name: "w1", resume: true }, base({ records: { w1: record }, isShared: (sid) => sid === "ses_old" }));
+    expect(p.hc.some((x) => x.startsWith("XDG_DATA_HOME=") || x.startsWith("XDG_STATE_HOME="))).toBe(false);
+    expect(p.links).toBeUndefined();
+    const q = plan({ name: "w1", resume: true }, base({ records: { w1: record }, isShared: () => false }));
+    expect(env(q, "XDG_DATA_HOME")).toBe("/st/opencode/w1/data");
+  });
+});
+
+describe("a resume looks for the session", () => {
+  const sessionDb = (path: string, sid?: string) => {
+    mkdirSync(join(path, ".."), { recursive: true });
+    const db = new Database(path, { create: true });
+    db.run("create table session_v2 (id text primary key, time_updated integer)");
+    if (sid) db.run("insert into session_v2 values (?, 7)", [sid]);
+    db.close();
+  };
+  const withEnv = async (vars: { [k: string]: string }, f: () => Promise<void>) => {
+    const keep = Object.fromEntries(Object.keys(vars).map((k) => [k, process.env[k]]));
+    Object.assign(process.env, vars);
+    try {
+      await f();
+    } finally {
+      for (const [k, v] of Object.entries(keep)) v === undefined ? delete process.env[k] : (process.env[k] = v);
+    }
+  };
+  const dirs = () => {
+    const root = mkdtempSync(join(tmpdir(), "oc-find-"));
+    return { shared: join(root, "shared"), state: join(root, "state"), sharedDb: join(root, "shared", "opencode", "opencode.db"), ownDb: (n: string) => join(root, "state", "opencode", n, "data", "opencode", "opencode.db") };
+  };
+
+  test("a missing shared database gives no answer: the session is taken to exist", async () => {
+    await withEnv({ XDG_DATA_HOME: "/nonexistent-xdg" }, async () => {
+      expect((await harnessById("opencode").findTranscripts("ses_x")).length).toBe(1);
+    });
+  });
+
+  test("a new session is found in its agent's own database, and is not legacy", async () => {
+    const d = dirs();
+    sessionDb(d.sharedDb);
+    sessionDb(d.ownDb("w1"), "ses_new");
+    await withEnv({ XDG_DATA_HOME: d.shared, HERDR_TREE_HOME: d.state }, async () => {
+      const { paths } = await import("../lib/host");
+      const keep = paths.state;
+      paths.state = d.state;
+      try {
+        const found = await harnessById("opencode").findTranscripts("ses_new");
+        expect(found.map((f) => f.key)).toEqual([d.ownDb("w1")]);
+        expect(await legacySession("ses_new")).toBe(false);
+        expect(await harnessById("opencode").findTranscripts("ses_none")).toEqual([]);
+      } finally {
+        paths.state = keep;
+      }
+    });
+  });
+
+  test("an old session is found in the shared database only, and is legacy", async () => {
+    const d = dirs();
+    sessionDb(d.sharedDb, "ses_old");
+    sessionDb(d.ownDb("w2"));
+    await withEnv({ XDG_DATA_HOME: d.shared }, async () => {
+      const { paths } = await import("../lib/host");
+      const keep = paths.state;
+      paths.state = d.state;
+      try {
+        expect((await harnessById("opencode").findTranscripts("ses_old")).map((f) => f.key)).toEqual([d.sharedDb]);
+        expect(await legacySession("ses_old")).toBe(true);
+      } finally {
+        paths.state = keep;
+      }
+    });
+  });
 });
 
 test("the plugin splits provider/model", () => {

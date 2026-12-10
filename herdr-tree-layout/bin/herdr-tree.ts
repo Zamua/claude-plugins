@@ -2,7 +2,8 @@
 // herdr-tree: start sessions in the agent tree, raise and answer the person's asks, guard messages.
 // Run `herdr-tree help` for usage.
 
-import { mkdir, readdir, readFile, writeFile } from "fs/promises";
+import { existsSync } from "fs";
+import { mkdir, readdir, readFile, symlink, writeFile } from "fs/promises";
 import { dirname, join } from "path";
 import { parseArgs } from "util";
 import { answerAsk, closeAsk, createAsk, deliveries, listAsks } from "../lib/asks";
@@ -12,6 +13,7 @@ import { app, asksDir, hc, live, paths, recordsDir, run } from "../lib/host";
 import { isWatching } from "../lib/watches";
 import { plan, recordFile, resolveStart, type Caller, type Model, type Record } from "../lib/start";
 import { DEFAULT_HARNESS, harnessById } from "../lib/harness/registry";
+import { legacySession } from "../lib/harness/opencode";
 import { ROLES, treeText, type Role, type Session } from "../lib/tree";
 
 const USAGE = `herdr-tree: the agent tree in Herdr
@@ -113,9 +115,13 @@ async function start(positionals: string[], values: any, resumeCmd: boolean) {
   const known = await records();
   const configured = await roleHarness();
   const has = new Set<string>();
+  const shared = new Set<string>();
   // Only the records start could resume: the one named, and the roots for a root
   const candidates = Object.values(known).filter((r) => r?.sid && (r.name === nameArg || (role === "root" && r.role === "root")));
-  for (const r of candidates) if ((await harnessById(r.harness).findTranscripts(r.sid)).length) has.add(r.sid);
+  for (const r of candidates) {
+    if ((await harnessById(r.harness).findTranscripts(r.sid)).length) has.add(r.sid);
+    if (r.harness === "opencode" && (await legacySession(r.sid))) shared.add(r.sid);
+  }
   const { name, resume } = resumeCmd ? { name: nameArg ?? "", resume: true }
     : resolveStart({ role: role as Role, name: nameArg, fresh: values.new }, known, (sid) => has.has(sid));
   if (!name) throw new Error(resumeCmd ? "Give the session's name." : `Give the ${role}'s name.`);
@@ -134,7 +140,7 @@ async function start(positionals: string[], values: any, resumeCmd: boolean) {
     { role: role as Role, name, project: values.project, cwd: values.cwd ?? (role === "root" ? paths.home : role === "project" ? undefined : process.cwd()), brief: values.brief, resume },
     {
       caller: caller(), live: tree.sessions, liveNames: tree.names, liveSpaces: tree.spaces, liveTabs: tree.tabs, models: await models({ ...configured, ...(record ? { [record.role]: record.harness } : {}) }), roleHarness: configured, prompts, records: known,
-      cli: paths.cli, home: paths.home, stateHome: process.env.HERDR_TREE_HOME, stateDir: paths.state, isWatching, ...(await startConfig()), ...(await pluginConfig()),
+      cli: paths.cli, home: paths.home, stateHome: process.env.HERDR_TREE_HOME, stateDir: paths.state, isWatching, isShared: (sid) => shared.has(sid), ...(await startConfig()), ...(await pluginConfig()),
       newId: (kind) => `${kind}${hex()}`, uuid: () => crypto.randomUUID(),
     },
   );
@@ -142,6 +148,11 @@ async function start(positionals: string[], values: any, resumeCmd: boolean) {
   for (const f of p.files) {
     await mkdir(dirname(f.path), { recursive: true });
     await writeFile(f.path, f.content);
+  }
+  for (const l of p.links ?? []) {
+    if (!existsSync(l.target) || existsSync(l.path)) continue;
+    await mkdir(dirname(l.path), { recursive: true });
+    await symlink(l.target, l.path);
   }
   const started = await hc(p.hc);
   await mkdir(recordsDir(), { recursive: true });
