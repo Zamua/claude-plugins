@@ -5,15 +5,14 @@
 import { mkdir, readdir, readFile, writeFile } from "fs/promises";
 import { dirname, join } from "path";
 import { parseArgs } from "util";
-import { answerAsk, closeAsk, createAsk, listAsks } from "../lib/asks";
-import { DEFAULT_DELIVERY, DELIVERIES, deliveryFrom, hcSendDelivery, mcpEventsDelivery } from "../lib/delivery";
+import { answerAsk, closeAsk, createAsk, deliveries, listAsks } from "../lib/asks";
 import { decide, hookOutput } from "../lib/guard";
 import { stopGuard } from "../lib/stop";
 import { app, asksDir, hc, live, paths, recordsDir, run } from "../lib/host";
 import { isWatching } from "../lib/watches";
 import { plan, recordFile, resolveStart, type Caller, type Model, type Record } from "../lib/start";
 import { claude as harness } from "../lib/harness/claude";
-import { ROLES, type Role, type Session } from "../lib/tree";
+import { ROLES, treeText, type Role, type Session } from "../lib/tree";
 
 const USAGE = `herdr-tree: the agent tree in Herdr
 
@@ -61,12 +60,10 @@ async function models() {
   return Object.fromEntries(ROLES.map((r) => [r, { ...DEFAULT_MODELS[r], ...config[r] }])) as { [r in Role]: Model };
 }
 
-// How answers travel (config `delivery`) and plugin folders sessions load (`pluginDirs`)
-async function deliveryConfig(): Promise<{ delivery: string; pluginDirs: string[] }> {
+// Plugin folders sessions load (config `pluginDirs`): the events client
+async function pluginConfig(): Promise<{ pluginDirs: string[] }> {
   const config = await readJson(paths.config);
-  const delivery = config?.delivery ?? DEFAULT_DELIVERY;
-  if (!DELIVERIES.includes(delivery)) throw new Error(`Unknown delivery "${delivery}" in config: one of ${DELIVERIES.join(", ")}.`);
-  return { delivery, pluginDirs: Array.isArray(config?.pluginDirs) ? config.pluginDirs : [] };
+  return { pluginDirs: Array.isArray(config?.pluginDirs) ? config.pluginDirs : [] };
 }
 
 // Where new projects go (config `projectsRoot`) and the advisor workers get (`workerAdvisor`)
@@ -120,7 +117,7 @@ async function start(positionals: string[], values: any, resumeCmd: boolean) {
     { role: role as Role, name, project: values.project, cwd: values.cwd ?? (role === "root" ? paths.home : role === "project" ? undefined : process.cwd()), brief: values.brief, resume },
     {
       caller: caller(), live: tree.sessions, liveNames: tree.names, liveSpaces: tree.spaces, liveTabs: tree.tabs, models: await models(), prompts, records: known,
-      cli: paths.cli, home: paths.home, stateHome: process.env.HERDR_TREE_HOME, stateDir: paths.state, isWatching, ...(await startConfig()), ...(await deliveryConfig()),
+      cli: paths.cli, home: paths.home, stateHome: process.env.HERDR_TREE_HOME, stateDir: paths.state, isWatching, ...(await startConfig()), ...(await pluginConfig()),
       newId: (kind) => `${kind}${hex()}`, uuid: () => crypto.randomUUID(),
     },
   );
@@ -142,20 +139,6 @@ async function start(positionals: string[], values: any, resumeCmd: boolean) {
   const parent = p.hc.find((a) => a.startsWith("tree.parent="))?.slice(12);
   console.log(`Started ${p.record.name} (${started.address}) as ${p.record.role === "project" ? "coordinator" : p.record.role} of ${p.record.project}` +
     `${parent ? ` under ${parent}` : ""}, on ${m.model} ${m.effort}${p.advisor ? ` with the ${p.advisor} advisor` : ""}.${resume ? " Resumed its conversation." : ""}`);
-}
-
-function lsText(sessions: Session[]): string {
-  const root = sessions.filter((s) => s.role === "root").sort((a, b) => b.created - a.created)[0];
-  const lines = [root ? `${root.name} (main, ${root.status})` : "(no root running: herdr-tree start root)"];
-  const projects = [...new Set(sessions.filter((s) => s.role !== "root").map((s) => s.project))].sort();
-  projects.forEach((p, i) => {
-    const last = i === projects.length - 1;
-    const lead = sessions.find((s) => s.role === "project" && s.project === p);
-    lines.push(`${last ? "└─" : "├─"} ${lead ? `${lead.name} (coordinator, ${lead.status})` : `${p} (no coordinator running)`}`);
-    const workers = sessions.filter((s) => s.role === "worker" && s.project === p).sort((a, b) => a.name.localeCompare(b.name));
-    workers.forEach((w, j) => lines.push(`${last ? "   " : "│  "}${j === workers.length - 1 ? "└─" : "├─"} ${w.name} (worker, ${w.status})`));
-  });
-  return lines.join("\n");
 }
 
 async function main() {
@@ -184,7 +167,7 @@ async function main() {
     }
     case "ls": {
       const { sessions } = await live();
-      return console.log(values.json ? JSON.stringify(sessions, null, 2) : lsText(sessions));
+      return console.log(values.json ? JSON.stringify(sessions, null, 2) : treeText(sessions));
     }
     case "ask": {
       const me = caller();
@@ -193,7 +176,7 @@ async function main() {
         title: positionals.join(" "), detail: values.detail, options: values.option,
         recommend: values.recommend === undefined ? undefined : Number(values.recommend), links: values.link,
       }, me);
-      return console.log(`${ask.id} is in the person's inbox. Their answer arrives in this chat as "[inbox ${ask.id}] ...". ` +
+      return console.log(`${ask.id} is in the person's inbox. Their answer arrives as an ask.answered event. ` +
         `If they answer in chat instead, run: herdr-tree close ${ask.id}`);
     }
     case "asks": {
@@ -205,14 +188,10 @@ async function main() {
       const [id, ...words] = positionals;
       const answer = words.join(" ").trim();
       if (!id || !answer) throw new Error("answer takes an ask id and the answer.");
-      const delivery = deliveryFrom(await readJson(paths.config), {
-        "hc-send": () => hcSendDelivery({ live: async () => (await live()).sessions, send: (to, text) => hc(["send", to, text]) }),
-        "mcp-events": () => mcpEventsDelivery({ live: async () => (await live()).sessions }),
-      });
       const ask = await answerAsk(asksDir(), id, answer);
-      const deliveries = await delivery.deliver(ask);
-      const asker = deliveries.find((d) => d.asker);
-      return console.log(JSON.stringify({ ok: true, id, from: ask.from, delivered: asker?.delivered ?? false, to: asker?.address ?? null, deliveries }));
+      const all = deliveries(ask, (await live()).sessions);
+      const asker = all.find((d) => d.asker);
+      return console.log(JSON.stringify({ ok: true, id, from: ask.from, delivered: asker?.delivered ?? false, to: asker?.address ?? null, deliveries: all }));
     }
     case "close": {
       const ask = await closeAsk(asksDir(), positionals[0] ?? "");
@@ -241,8 +220,8 @@ async function main() {
       // Who it serves comes as args (start.ts says why); TREE_* is the fallback for a hand-run server
       const role = values.role as Role;
       const me = values.name && ROLES.includes(role) ? { name: values.name, role, project: values.project ?? "" } : caller();
-      const dir = values.home ? join(values.home, "asks") : asksDir();
-      serveStdio(() => createServer({ dir, me }));
+      const home = values.home ?? paths.state;
+      serveStdio(() => createServer({ dir: join(home, "asks"), inbox: join(home, "inbox"), me, parent: values.parent, live: async () => (await live()).sessions }));
       return;
     }
     case undefined:

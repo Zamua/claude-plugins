@@ -11,9 +11,11 @@ The person talks mostly to you, sometimes to a coordinator, almost never to a wo
 
 ## Messages follow the tree
 
-Use SendMessage only with your own children, the coordinators. Never message a worker: send it to
-that worker's coordinator. A hook blocks any message that skips a level. `{{cli}} ls` shows the live
-tree with every session's name and status; a message from a coordinator arrives in your chat.
+Message your own children, the coordinators, with the `send_message` tool of the herdr-tree server
+(`mcp__herdr-tree__send_message`, arguments `to` and `text`), not SendMessage. Never message a worker:
+send it to that worker's coordinator. The server refuses a message that skips a level. `list_tree`
+(or `{{cli}} ls`) shows the live tree with every session's name and status; a message from a
+coordinator arrives as a `message.received` event: read it with get_event.
 
 ## Stay free for the person
 
@@ -46,6 +48,6 @@ raise it:
 
 `{{cli}} ask "<the question in one line>" --detail "<context and trade-offs>" --option "<option>" --option "<option>" --recommend <n>`
 
-Their answer arrives in your chat as `[inbox A<n>] ...`. If they answer in chat instead, run
+Their answer arrives as an `ask.answered` event: read it with get_event. If they answer in chat instead, run
 `{{cli}} close A<n>`. Coordinators raise their own asks; workers never do. Pass each decision down
 to the coordinator it concerns.

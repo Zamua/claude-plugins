@@ -32,6 +32,12 @@
       "TREE_PROJECT=main",
       "TREE_PARENT=",
       "HERDR_TREE_HOME=/state",
+      "MCP_EVENTS_CONFIG=/st/mcp/main.json",
+      "MCP_EVENTS_SERVERS=herdr-tree",
+      "MCP_EVENTS_STATE=/st/mcp-events/main",
+      "MCP_EVENTS_WAKE_GAP_S=0",
+      "MCP_EVENTS_WAKES_PER_HOUR=0",
+      "MCP_EVENTS_BATCH_MS=0",
       "claude",
       "--name",
       "main",
@@ -44,11 +50,21 @@
       "--session-id",
       "uuid-1",
       "--append-system-prompt",
-      "root main",
+      "root main\n\nWhat reaches you arrives as MCP events from the herdr-tree server: the person's answers to your inbox asks (ask.answered), and messages from your parent and children (message.received). At the start of the session, before anything else, call watch_event once for herdr-tree's ask.answered event and herdr-tree's message.received event. When an event wakes you, read it with get_event. While a watch is not running you do NOT receive answers or messages: check `herdr-tree asks --all` for answers. If mcp-events says a herdr-tree watch stopped because the server changed, read /st/mcp/main.json: if it still runs /bin/herdr-tree with `mcp` and `--name main`, unwatch_event the stopped watch and watch that event again; if not, raise an ask instead of watching.",
       "--settings",
-      "{\"hooks\":{\"PreToolUse\":[{\"matcher\":\"SendMessage\",\"hooks\":[{\"type\":\"command\",\"command\":\"'/bin/herdr-tree' guard\"}]}]}}"
+      "{\"hooks\":{\"PreToolUse\":[{\"matcher\":\"SendMessage\",\"hooks\":[{\"type\":\"command\",\"command\":\"'/bin/herdr-tree' guard\"}]}]}}",
+      "--mcp-config",
+      "/st/mcp/main.json",
+      "--plugin-dir",
+      "/plug",
+      "Check list_watches for a watch on herdr-tree's ask.answered event and herdr-tree's message.received event. For each one without a watch, call watch_event for it, once. While a watch is not running you do NOT receive answers or messages: check `herdr-tree asks --all` for answers. If mcp-events says a herdr-tree watch stopped because the server changed, read /st/mcp/main.json: if it still runs /bin/herdr-tree with `mcp` and `--name main`, unwatch_event the stopped watch and watch that event again; if not, raise an ask instead of watching. Then wait: do nothing more until an event arrives."
     ],
-    "files": [],
+    "files": [
+      {
+        "path": "/st/mcp/main.json",
+        "content": "{\n  \"mcpServers\": {\n    \"herdr-tree\": {\n      \"command\": \"/bin/herdr-tree\",\n      \"args\": [\n        \"mcp\",\n        \"--name\",\n        \"main\",\n        \"--role\",\n        \"root\",\n        \"--project\",\n        \"main\",\n        \"--parent\",\n        \"\",\n        \"--home\",\n        \"/st\"\n      ]\n    }\n  }\n}\n"
+      }
+    ],
     "dirs": [],
     "record": {
       "name": "main",
@@ -110,6 +126,12 @@
       "TREE_PROJECT=main",
       "TREE_PARENT=",
       "HERDR_TREE_HOME=/state",
+      "MCP_EVENTS_CONFIG=/st/mcp/main.json",
+      "MCP_EVENTS_SERVERS=herdr-tree",
+      "MCP_EVENTS_STATE=/st/mcp-events/main",
+      "MCP_EVENTS_WAKE_GAP_S=0",
+      "MCP_EVENTS_WAKES_PER_HOUR=0",
+      "MCP_EVENTS_BATCH_MS=0",
       "claude",
       "--name",
       "main",
@@ -122,12 +144,21 @@
       "--session-id",
       "uuid-1",
       "--append-system-prompt",
-      "root main",
+      "root main\n\nWhat reaches you arrives as MCP events from the herdr-tree server: the person's answers to your inbox asks (ask.answered), and messages from your parent and children (message.received). At the start of the session, before anything else, call watch_event once for herdr-tree's ask.answered event and herdr-tree's message.received event. When an event wakes you, read it with get_event. While a watch is not running you do NOT receive answers or messages: check `herdr-tree asks --all` for answers. If mcp-events says a herdr-tree watch stopped because the server changed, read /st/mcp/main.json: if it still runs /bin/herdr-tree with `mcp` and `--name main`, unwatch_event the stopped watch and watch that event again; if not, raise an ask instead of watching.",
       "--settings",
       "{\"hooks\":{\"PreToolUse\":[{\"matcher\":\"SendMessage\",\"hooks\":[{\"type\":\"command\",\"command\":\"'/bin/herdr-tree' guard\"}]}]}}",
+      "--mcp-config",
+      "/st/mcp/main.json",
+      "--plugin-dir",
+      "/plug",
       "it's a brief"
     ],
-    "files": [],
+    "files": [
+      {
+        "path": "/st/mcp/main.json",
+        "content": "{\n  \"mcpServers\": {\n    \"herdr-tree\": {\n      \"command\": \"/bin/herdr-tree\",\n      \"args\": [\n        \"mcp\",\n        \"--name\",\n        \"main\",\n        \"--role\",\n        \"root\",\n        \"--project\",\n        \"main\",\n        \"--parent\",\n        \"\",\n        \"--home\",\n        \"/st\"\n      ]\n    }\n  }\n}\n"
+      }
+    ],
     "dirs": [],
     "record": {
       "name": "main",
@@ -189,6 +220,12 @@
       "TREE_PROJECT=rk2",
       "TREE_PARENT=main",
       "HERDR_TREE_HOME=/state",
+      "MCP_EVENTS_CONFIG=/st/mcp/rokid2.json",
+      "MCP_EVENTS_SERVERS=herdr-tree",
+      "MCP_EVENTS_STATE=/st/mcp-events/rokid2",
+      "MCP_EVENTS_WAKE_GAP_S=0",
+      "MCP_EVENTS_WAKES_PER_HOUR=0",
+      "MCP_EVENTS_BATCH_MS=0",
       "claude",
       "--name",
       "rokid2",
@@ -201,11 +238,21 @@
       "--session-id",
       "uuid-1",
       "--append-system-prompt",
-      "coordinator rokid2 of rk2 under main",
+      "coordinator rokid2 of rk2 under main\n\nWhat reaches you arrives as MCP events from the herdr-tree server: the person's answers to your inbox asks (ask.answered), and messages from your parent and children (message.received). At the start of the session, before anything else, call watch_event once for herdr-tree's ask.answered event and herdr-tree's message.received event. When an event wakes you, read it with get_event. While a watch is not running you do NOT receive answers or messages: check `herdr-tree asks --all` for answers. If mcp-events says a herdr-tree watch stopped because the server changed, read /st/mcp/rokid2.json: if it still runs /bin/herdr-tree with `mcp` and `--name rokid2`, unwatch_event the stopped watch and watch that event again; if not, raise an ask instead of watching.",
       "--settings",
-      "{\"hooks\":{\"PreToolUse\":[{\"matcher\":\"SendMessage\",\"hooks\":[{\"type\":\"command\",\"command\":\"'/bin/herdr-tree' guard\"}]}],\"Stop\":[{\"hooks\":[{\"type\":\"command\",\"command\":\"'/bin/herdr-tree' stop-guard\"}]}]}}"
+      "{\"hooks\":{\"PreToolUse\":[{\"matcher\":\"SendMessage\",\"hooks\":[{\"type\":\"command\",\"command\":\"'/bin/herdr-tree' guard\"}]}],\"Stop\":[{\"hooks\":[{\"type\":\"command\",\"command\":\"'/bin/herdr-tree' stop-guard\"}]}]}}",
+      "--mcp-config",
+      "/st/mcp/rokid2.json",
+      "--plugin-dir",
+      "/plug",
+      "Check list_watches for a watch on herdr-tree's ask.answered event and herdr-tree's message.received event. For each one without a watch, call watch_event for it, once. While a watch is not running you do NOT receive answers or messages: check `herdr-tree asks --all` for answers. If mcp-events says a herdr-tree watch stopped because the server changed, read /st/mcp/rokid2.json: if it still runs /bin/herdr-tree with `mcp` and `--name rokid2`, unwatch_event the stopped watch and watch that event again; if not, raise an ask instead of watching. Then wait: do nothing more until an event arrives."
     ],
-    "files": [],
+    "files": [
+      {
+        "path": "/st/mcp/rokid2.json",
+        "content": "{\n  \"mcpServers\": {\n    \"herdr-tree\": {\n      \"command\": \"/bin/herdr-tree\",\n      \"args\": [\n        \"mcp\",\n        \"--name\",\n        \"rokid2\",\n        \"--role\",\n        \"project\",\n        \"--project\",\n        \"rk2\",\n        \"--parent\",\n        \"main\",\n        \"--home\",\n        \"/st\"\n      ]\n    }\n  }\n}\n"
+      }
+    ],
     "dirs": [
       "/h/projects/rk2"
     ],
@@ -269,6 +316,12 @@
       "TREE_PROJECT=rokid",
       "TREE_PARENT=rokid",
       "HERDR_TREE_HOME=/state",
+      "MCP_EVENTS_CONFIG=/st/mcp/w1.json",
+      "MCP_EVENTS_SERVERS=herdr-tree",
+      "MCP_EVENTS_STATE=/st/mcp-events/w1",
+      "MCP_EVENTS_WAKE_GAP_S=0",
+      "MCP_EVENTS_WAKES_PER_HOUR=0",
+      "MCP_EVENTS_BATCH_MS=0",
       "claude",
       "--name",
       "w1",
@@ -281,12 +334,21 @@
       "--session-id",
       "uuid-1",
       "--append-system-prompt",
-      "worker w1 in rokid under rokid via /bin/herdr-tree",
+      "worker w1 in rokid under rokid via /bin/herdr-tree\n\nWhat reaches you arrives as MCP events from the herdr-tree server: messages from your parent and children (message.received). At the start of the session, before anything else, call watch_event once for herdr-tree's message.received event. When an event wakes you, read it with get_event. While a watch is not running you do NOT receive messages. If mcp-events says a herdr-tree watch stopped because the server changed, read /st/mcp/w1.json: if it still runs /bin/herdr-tree with `mcp` and `--name w1`, unwatch_event the stopped watch and watch that event again; if not, carry on without watching.",
       "--settings",
       "{\"advisorModel\":\"opus\",\"hooks\":{\"PreToolUse\":[{\"matcher\":\"SendMessage\",\"hooks\":[{\"type\":\"command\",\"command\":\"'/bin/herdr-tree' guard\"}]}]}}",
+      "--mcp-config",
+      "/st/mcp/w1.json",
+      "--plugin-dir",
+      "/plug",
       "do it"
     ],
-    "files": [],
+    "files": [
+      {
+        "path": "/st/mcp/w1.json",
+        "content": "{\n  \"mcpServers\": {\n    \"herdr-tree\": {\n      \"command\": \"/bin/herdr-tree\",\n      \"args\": [\n        \"mcp\",\n        \"--name\",\n        \"w1\",\n        \"--role\",\n        \"worker\",\n        \"--project\",\n        \"rokid\",\n        \"--parent\",\n        \"rokid\",\n        \"--home\",\n        \"/st\"\n      ]\n    }\n  }\n}\n"
+      }
+    ],
     "dirs": [],
     "record": {
       "name": "w1",
@@ -342,6 +404,12 @@
       "TREE_PROJECT=rokid",
       "TREE_PARENT=rokid",
       "HERDR_TREE_HOME=/state",
+      "MCP_EVENTS_CONFIG=/st/mcp/w1.json",
+      "MCP_EVENTS_SERVERS=herdr-tree",
+      "MCP_EVENTS_STATE=/st/mcp-events/w1",
+      "MCP_EVENTS_WAKE_GAP_S=0",
+      "MCP_EVENTS_WAKES_PER_HOUR=0",
+      "MCP_EVENTS_BATCH_MS=0",
       "claude",
       "--name",
       "w1",
@@ -354,11 +422,21 @@
       "--session-id",
       "uuid-1",
       "--append-system-prompt",
-      "worker w1 in rokid under rokid via /bin/herdr-tree",
+      "worker w1 in rokid under rokid via /bin/herdr-tree\n\nWhat reaches you arrives as MCP events from the herdr-tree server: messages from your parent and children (message.received). At the start of the session, before anything else, call watch_event once for herdr-tree's message.received event. When an event wakes you, read it with get_event. While a watch is not running you do NOT receive messages. If mcp-events says a herdr-tree watch stopped because the server changed, read /st/mcp/w1.json: if it still runs /bin/herdr-tree with `mcp` and `--name w1`, unwatch_event the stopped watch and watch that event again; if not, carry on without watching.",
       "--settings",
-      "{\"hooks\":{\"PreToolUse\":[{\"matcher\":\"SendMessage\",\"hooks\":[{\"type\":\"command\",\"command\":\"'/bin/herdr-tree' guard\"}]}]}}"
+      "{\"hooks\":{\"PreToolUse\":[{\"matcher\":\"SendMessage\",\"hooks\":[{\"type\":\"command\",\"command\":\"'/bin/herdr-tree' guard\"}]}]}}",
+      "--mcp-config",
+      "/st/mcp/w1.json",
+      "--plugin-dir",
+      "/plug",
+      "Check list_watches for a watch on herdr-tree's message.received event. For each one without a watch, call watch_event for it, once. While a watch is not running you do NOT receive messages. If mcp-events says a herdr-tree watch stopped because the server changed, read /st/mcp/w1.json: if it still runs /bin/herdr-tree with `mcp` and `--name w1`, unwatch_event the stopped watch and watch that event again; if not, carry on without watching. Then wait: do nothing more until an event arrives."
     ],
-    "files": [],
+    "files": [
+      {
+        "path": "/st/mcp/w1.json",
+        "content": "{\n  \"mcpServers\": {\n    \"herdr-tree\": {\n      \"command\": \"/bin/herdr-tree\",\n      \"args\": [\n        \"mcp\",\n        \"--name\",\n        \"w1\",\n        \"--role\",\n        \"worker\",\n        \"--project\",\n        \"rokid\",\n        \"--parent\",\n        \"rokid\",\n        \"--home\",\n        \"/st\"\n      ]\n    }\n  }\n}\n"
+      }
+    ],
     "dirs": [],
     "record": {
       "name": "w1",
@@ -413,6 +491,12 @@
       "TREE_PROJECT=rokid",
       "TREE_PARENT=rokid",
       "HERDR_TREE_HOME=/state",
+      "MCP_EVENTS_CONFIG=/st/mcp/w1.json",
+      "MCP_EVENTS_SERVERS=herdr-tree",
+      "MCP_EVENTS_STATE=/st/mcp-events/w1",
+      "MCP_EVENTS_WAKE_GAP_S=0",
+      "MCP_EVENTS_WAKES_PER_HOUR=0",
+      "MCP_EVENTS_BATCH_MS=0",
       "claude",
       "--name",
       "w1",
@@ -425,11 +509,21 @@
       "--session-id",
       "uuid-1",
       "--append-system-prompt",
-      "worker w1 in rokid under rokid via /bin/herdr-tree",
+      "worker w1 in rokid under rokid via /bin/herdr-tree\n\nWhat reaches you arrives as MCP events from the herdr-tree server: messages from your parent and children (message.received). At the start of the session, before anything else, call watch_event once for herdr-tree's message.received event. When an event wakes you, read it with get_event. While a watch is not running you do NOT receive messages. If mcp-events says a herdr-tree watch stopped because the server changed, read /st/mcp/w1.json: if it still runs /bin/herdr-tree with `mcp` and `--name w1`, unwatch_event the stopped watch and watch that event again; if not, carry on without watching.",
       "--settings",
-      "{\"hooks\":{\"PreToolUse\":[{\"matcher\":\"SendMessage\",\"hooks\":[{\"type\":\"command\",\"command\":\"'/bin/herdr-tree' guard\"}]}]}}"
+      "{\"hooks\":{\"PreToolUse\":[{\"matcher\":\"SendMessage\",\"hooks\":[{\"type\":\"command\",\"command\":\"'/bin/herdr-tree' guard\"}]}]}}",
+      "--mcp-config",
+      "/st/mcp/w1.json",
+      "--plugin-dir",
+      "/plug",
+      "Check list_watches for a watch on herdr-tree's message.received event. For each one without a watch, call watch_event for it, once. While a watch is not running you do NOT receive messages. If mcp-events says a herdr-tree watch stopped because the server changed, read /st/mcp/w1.json: if it still runs /bin/herdr-tree with `mcp` and `--name w1`, unwatch_event the stopped watch and watch that event again; if not, carry on without watching. Then wait: do nothing more until an event arrives."
     ],
-    "files": [],
+    "files": [
+      {
+        "path": "/st/mcp/w1.json",
+        "content": "{\n  \"mcpServers\": {\n    \"herdr-tree\": {\n      \"command\": \"/bin/herdr-tree\",\n      \"args\": [\n        \"mcp\",\n        \"--name\",\n        \"w1\",\n        \"--role\",\n        \"worker\",\n        \"--project\",\n        \"rokid\",\n        \"--parent\",\n        \"rokid\",\n        \"--home\",\n        \"/st\"\n      ]\n    }\n  }\n}\n"
+      }
+    ],
     "dirs": [],
     "record": {
       "name": "w1",
@@ -486,6 +580,12 @@
       "TREE_PROJECT=rokid",
       "TREE_PARENT=rokid",
       "HERDR_TREE_HOME=/state",
+      "MCP_EVENTS_CONFIG=/st/mcp/w1.json",
+      "MCP_EVENTS_SERVERS=herdr-tree",
+      "MCP_EVENTS_STATE=/st/mcp-events/w1",
+      "MCP_EVENTS_WAKE_GAP_S=0",
+      "MCP_EVENTS_WAKES_PER_HOUR=0",
+      "MCP_EVENTS_BATCH_MS=0",
       "claude",
       "--name",
       "w1",
@@ -498,11 +598,21 @@
       "--session-id",
       "uuid-1",
       "--append-system-prompt",
-      "worker w1 in rokid under rokid via /bin/herdr-tree",
+      "worker w1 in rokid under rokid via /bin/herdr-tree\n\nWhat reaches you arrives as MCP events from the herdr-tree server: messages from your parent and children (message.received). At the start of the session, before anything else, call watch_event once for herdr-tree's message.received event. When an event wakes you, read it with get_event. While a watch is not running you do NOT receive messages. If mcp-events says a herdr-tree watch stopped because the server changed, read /st/mcp/w1.json: if it still runs /bin/herdr-tree with `mcp` and `--name w1`, unwatch_event the stopped watch and watch that event again; if not, carry on without watching.",
       "--settings",
-      "{\"advisorModel\":\"fable\",\"hooks\":{\"PreToolUse\":[{\"matcher\":\"SendMessage\",\"hooks\":[{\"type\":\"command\",\"command\":\"'/bin/herdr-tree' guard\"}]}]}}"
+      "{\"advisorModel\":\"fable\",\"hooks\":{\"PreToolUse\":[{\"matcher\":\"SendMessage\",\"hooks\":[{\"type\":\"command\",\"command\":\"'/bin/herdr-tree' guard\"}]}]}}",
+      "--mcp-config",
+      "/st/mcp/w1.json",
+      "--plugin-dir",
+      "/plug",
+      "Check list_watches for a watch on herdr-tree's message.received event. For each one without a watch, call watch_event for it, once. While a watch is not running you do NOT receive messages. If mcp-events says a herdr-tree watch stopped because the server changed, read /st/mcp/w1.json: if it still runs /bin/herdr-tree with `mcp` and `--name w1`, unwatch_event the stopped watch and watch that event again; if not, carry on without watching. Then wait: do nothing more until an event arrives."
     ],
-    "files": [],
+    "files": [
+      {
+        "path": "/st/mcp/w1.json",
+        "content": "{\n  \"mcpServers\": {\n    \"herdr-tree\": {\n      \"command\": \"/bin/herdr-tree\",\n      \"args\": [\n        \"mcp\",\n        \"--name\",\n        \"w1\",\n        \"--role\",\n        \"worker\",\n        \"--project\",\n        \"rokid\",\n        \"--parent\",\n        \"rokid\",\n        \"--home\",\n        \"/st\"\n      ]\n    }\n  }\n}\n"
+      }
+    ],
     "dirs": [],
     "record": {
       "name": "w1",
@@ -558,6 +668,12 @@
       "TREE_PROJECT=rokid",
       "TREE_PARENT=rokid",
       "HERDR_TREE_HOME=/state",
+      "MCP_EVENTS_CONFIG=/st/mcp/w1.json",
+      "MCP_EVENTS_SERVERS=herdr-tree",
+      "MCP_EVENTS_STATE=/st/mcp-events/w1",
+      "MCP_EVENTS_WAKE_GAP_S=0",
+      "MCP_EVENTS_WAKES_PER_HOUR=0",
+      "MCP_EVENTS_BATCH_MS=0",
       "claude",
       "--name",
       "w1",
@@ -570,11 +686,21 @@
       "--resume",
       "old-sid",
       "--append-system-prompt",
-      "worker w1 in rokid under rokid via /bin/herdr-tree",
+      "worker w1 in rokid under rokid via /bin/herdr-tree\n\nWhat reaches you arrives as MCP events from the herdr-tree server: messages from your parent and children (message.received). At the start of the session, before anything else, call watch_event once for herdr-tree's message.received event. When an event wakes you, read it with get_event. While a watch is not running you do NOT receive messages. If mcp-events says a herdr-tree watch stopped because the server changed, read /st/mcp/w1.json: if it still runs /bin/herdr-tree with `mcp` and `--name w1`, unwatch_event the stopped watch and watch that event again; if not, carry on without watching.",
       "--settings",
-      "{\"advisorModel\":\"opus\",\"hooks\":{\"PreToolUse\":[{\"matcher\":\"SendMessage\",\"hooks\":[{\"type\":\"command\",\"command\":\"'/bin/herdr-tree' guard\"}]}]}}"
+      "{\"advisorModel\":\"opus\",\"hooks\":{\"PreToolUse\":[{\"matcher\":\"SendMessage\",\"hooks\":[{\"type\":\"command\",\"command\":\"'/bin/herdr-tree' guard\"}]}]}}",
+      "--mcp-config",
+      "/st/mcp/w1.json",
+      "--plugin-dir",
+      "/plug",
+      "Check list_watches for a watch on herdr-tree's message.received event. For each one without a watch, call watch_event for it, once. While a watch is not running you do NOT receive messages. If mcp-events says a herdr-tree watch stopped because the server changed, read /st/mcp/w1.json: if it still runs /bin/herdr-tree with `mcp` and `--name w1`, unwatch_event the stopped watch and watch that event again; if not, carry on without watching. Then wait: do nothing more until an event arrives."
     ],
-    "files": [],
+    "files": [
+      {
+        "path": "/st/mcp/w1.json",
+        "content": "{\n  \"mcpServers\": {\n    \"herdr-tree\": {\n      \"command\": \"/bin/herdr-tree\",\n      \"args\": [\n        \"mcp\",\n        \"--name\",\n        \"w1\",\n        \"--role\",\n        \"worker\",\n        \"--project\",\n        \"rokid\",\n        \"--parent\",\n        \"rokid\",\n        \"--home\",\n        \"/st\"\n      ]\n    }\n  }\n}\n"
+      }
+    ],
     "dirs": [],
     "record": {
       "name": "w1",
@@ -597,7 +723,7 @@
     "advisor": "opus",
     "notes": []
   },
-  "root, events": {
+  "root, no watch yet": {
     "hc": [
       "run",
       "--bg",
@@ -648,14 +774,14 @@
       "--session-id",
       "uuid-1",
       "--append-system-prompt",
-      "root main\n\nThe person's answers to your inbox asks arrive as MCP events from the herdr-tree server. At the start of the session, before anything else, call watch_event for herdr-tree's ask.answered event, once. When an event wakes you, read it with get_event. While no watch runs, answers do NOT reach you: check `herdr-tree asks --all`. If mcp-events says the herdr-tree watch stopped because the server changed, read /st/mcp/main.json: if it still runs /bin/herdr-tree with `mcp` and `--name main`, unwatch_event the stopped watch and watch ask.answered again; if not, raise an ask instead of watching.",
+      "root main\n\nWhat reaches you arrives as MCP events from the herdr-tree server: the person's answers to your inbox asks (ask.answered), and messages from your parent and children (message.received). At the start of the session, before anything else, call watch_event once for herdr-tree's ask.answered event and herdr-tree's message.received event. When an event wakes you, read it with get_event. While a watch is not running you do NOT receive answers or messages: check `herdr-tree asks --all` for answers. If mcp-events says a herdr-tree watch stopped because the server changed, read /st/mcp/main.json: if it still runs /bin/herdr-tree with `mcp` and `--name main`, unwatch_event the stopped watch and watch that event again; if not, raise an ask instead of watching.",
       "--settings",
       "{\"hooks\":{\"PreToolUse\":[{\"matcher\":\"SendMessage\",\"hooks\":[{\"type\":\"command\",\"command\":\"'/bin/herdr-tree' guard\"}]}]}}",
       "--mcp-config",
       "/st/mcp/main.json",
       "--plugin-dir",
       "/plug",
-      "Check list_watches for a watch on herdr-tree's ask.answered event. If there is none, call watch_event for it, once. While no watch runs, answers do NOT reach you: check `herdr-tree asks --all`. If mcp-events says the herdr-tree watch stopped because the server changed, read /st/mcp/main.json: if it still runs /bin/herdr-tree with `mcp` and `--name main`, unwatch_event the stopped watch and watch ask.answered again; if not, raise an ask instead of watching. Then wait: do nothing more until a message or an event arrives."
+      "Check list_watches for a watch on herdr-tree's ask.answered event and herdr-tree's message.received event. For each one without a watch, call watch_event for it, once. While a watch is not running you do NOT receive answers or messages: check `herdr-tree asks --all` for answers. If mcp-events says a herdr-tree watch stopped because the server changed, read /st/mcp/main.json: if it still runs /bin/herdr-tree with `mcp` and `--name main`, unwatch_event the stopped watch and watch that event again; if not, raise an ask instead of watching. Then wait: do nothing more until an event arrives."
     ],
     "files": [
       {
@@ -691,7 +817,7 @@
     ],
     "notes": []
   },
-  "root, events, watching": {
+  "root, watching": {
     "hc": [
       "run",
       "--bg",
@@ -742,7 +868,7 @@
       "--session-id",
       "uuid-1",
       "--append-system-prompt",
-      "root main\n\nThe person's answers to your inbox asks arrive as MCP events from the herdr-tree server. At the start of the session, before anything else, call watch_event for herdr-tree's ask.answered event, once. When an event wakes you, read it with get_event. While no watch runs, answers do NOT reach you: check `herdr-tree asks --all`. If mcp-events says the herdr-tree watch stopped because the server changed, read /st/mcp/main.json: if it still runs /bin/herdr-tree with `mcp` and `--name main`, unwatch_event the stopped watch and watch ask.answered again; if not, raise an ask instead of watching.",
+      "root main\n\nWhat reaches you arrives as MCP events from the herdr-tree server: the person's answers to your inbox asks (ask.answered), and messages from your parent and children (message.received). At the start of the session, before anything else, call watch_event once for herdr-tree's ask.answered event and herdr-tree's message.received event. When an event wakes you, read it with get_event. While a watch is not running you do NOT receive answers or messages: check `herdr-tree asks --all` for answers. If mcp-events says a herdr-tree watch stopped because the server changed, read /st/mcp/main.json: if it still runs /bin/herdr-tree with `mcp` and `--name main`, unwatch_event the stopped watch and watch that event again; if not, raise an ask instead of watching.",
       "--settings",
       "{\"hooks\":{\"PreToolUse\":[{\"matcher\":\"SendMessage\",\"hooks\":[{\"type\":\"command\",\"command\":\"'/bin/herdr-tree' guard\"}]}]}}",
       "--mcp-config",
@@ -784,7 +910,7 @@
     ],
     "notes": []
   },
-  "coordinator, events, brief": {
+  "coordinator, brief, no watch yet": {
     "hc": [
       "run",
       "--bg",
@@ -835,7 +961,7 @@
       "--session-id",
       "uuid-1",
       "--append-system-prompt",
-      "coordinator rokid2 of rk2 under main\n\nThe person's answers to your inbox asks arrive as MCP events from the herdr-tree server. At the start of the session, before anything else, call watch_event for herdr-tree's ask.answered event, once. When an event wakes you, read it with get_event. While no watch runs, answers do NOT reach you: check `herdr-tree asks --all`. If mcp-events says the herdr-tree watch stopped because the server changed, read /st/mcp/rokid2.json: if it still runs /bin/herdr-tree with `mcp` and `--name rokid2`, unwatch_event the stopped watch and watch ask.answered again; if not, raise an ask instead of watching.",
+      "coordinator rokid2 of rk2 under main\n\nWhat reaches you arrives as MCP events from the herdr-tree server: the person's answers to your inbox asks (ask.answered), and messages from your parent and children (message.received). At the start of the session, before anything else, call watch_event once for herdr-tree's ask.answered event and herdr-tree's message.received event. When an event wakes you, read it with get_event. While a watch is not running you do NOT receive answers or messages: check `herdr-tree asks --all` for answers. If mcp-events says a herdr-tree watch stopped because the server changed, read /st/mcp/rokid2.json: if it still runs /bin/herdr-tree with `mcp` and `--name rokid2`, unwatch_event the stopped watch and watch that event again; if not, raise an ask instead of watching.",
       "--settings",
       "{\"hooks\":{\"PreToolUse\":[{\"matcher\":\"SendMessage\",\"hooks\":[{\"type\":\"command\",\"command\":\"'/bin/herdr-tree' guard\"}]}],\"Stop\":[{\"hooks\":[{\"type\":\"command\",\"command\":\"'/bin/herdr-tree' stop-guard\"}]}]}}",
       "--mcp-config",
@@ -880,7 +1006,7 @@
     ],
     "notes": []
   },
-  "worker, events": {
+  "worker, no watch yet": {
     "hc": [
       "run",
       "--bg",
@@ -913,6 +1039,12 @@
       "TREE_PROJECT=rokid",
       "TREE_PARENT=rokid",
       "HERDR_TREE_HOME=/state",
+      "MCP_EVENTS_CONFIG=/st/mcp/w1.json",
+      "MCP_EVENTS_SERVERS=herdr-tree",
+      "MCP_EVENTS_STATE=/st/mcp-events/w1",
+      "MCP_EVENTS_WAKE_GAP_S=0",
+      "MCP_EVENTS_WAKES_PER_HOUR=0",
+      "MCP_EVENTS_BATCH_MS=0",
       "claude",
       "--name",
       "w1",
@@ -925,11 +1057,21 @@
       "--session-id",
       "uuid-1",
       "--append-system-prompt",
-      "worker w1 in rokid under rokid via /bin/herdr-tree",
+      "worker w1 in rokid under rokid via /bin/herdr-tree\n\nWhat reaches you arrives as MCP events from the herdr-tree server: messages from your parent and children (message.received). At the start of the session, before anything else, call watch_event once for herdr-tree's message.received event. When an event wakes you, read it with get_event. While a watch is not running you do NOT receive messages. If mcp-events says a herdr-tree watch stopped because the server changed, read /st/mcp/w1.json: if it still runs /bin/herdr-tree with `mcp` and `--name w1`, unwatch_event the stopped watch and watch that event again; if not, carry on without watching.",
       "--settings",
-      "{\"advisorModel\":\"opus\",\"hooks\":{\"PreToolUse\":[{\"matcher\":\"SendMessage\",\"hooks\":[{\"type\":\"command\",\"command\":\"'/bin/herdr-tree' guard\"}]}]}}"
+      "{\"advisorModel\":\"opus\",\"hooks\":{\"PreToolUse\":[{\"matcher\":\"SendMessage\",\"hooks\":[{\"type\":\"command\",\"command\":\"'/bin/herdr-tree' guard\"}]}]}}",
+      "--mcp-config",
+      "/st/mcp/w1.json",
+      "--plugin-dir",
+      "/plug",
+      "Check list_watches for a watch on herdr-tree's message.received event. For each one without a watch, call watch_event for it, once. While a watch is not running you do NOT receive messages. If mcp-events says a herdr-tree watch stopped because the server changed, read /st/mcp/w1.json: if it still runs /bin/herdr-tree with `mcp` and `--name w1`, unwatch_event the stopped watch and watch that event again; if not, carry on without watching. Then wait: do nothing more until an event arrives."
     ],
-    "files": [],
+    "files": [
+      {
+        "path": "/st/mcp/w1.json",
+        "content": "{\n  \"mcpServers\": {\n    \"herdr-tree\": {\n      \"command\": \"/bin/herdr-tree\",\n      \"args\": [\n        \"mcp\",\n        \"--name\",\n        \"w1\",\n        \"--role\",\n        \"worker\",\n        \"--project\",\n        \"rokid\",\n        \"--parent\",\n        \"rokid\",\n        \"--home\",\n        \"/st\"\n      ]\n    }\n  }\n}\n"
+      }
+    ],
     "dirs": [],
     "record": {
       "name": "w1",

@@ -41,3 +41,18 @@ export function newest(live: Session[], role: Role, project?: string): Session |
     .filter((s) => s.role === role && (project === undefined || s.project === project))
     .sort((a, b) => b.created - a.created)[0] ?? null;
 }
+
+// The live tree as text: Main, then each project's coordinator and workers
+export function treeText(sessions: Session[]): string {
+  const root = sessions.filter((s) => s.role === "root").sort((a, b) => b.created - a.created)[0];
+  const lines = [root ? `${root.name} (main, ${root.status})` : "(no root running: herdr-tree start root)"];
+  const projects = [...new Set(sessions.filter((s) => s.role !== "root").map((s) => s.project))].sort();
+  projects.forEach((p, i) => {
+    const last = i === projects.length - 1;
+    const lead = sessions.find((s) => s.role === "project" && s.project === p);
+    lines.push(`${last ? "└─" : "├─"} ${lead ? `${lead.name} (coordinator, ${lead.status})` : `${p} (no coordinator running)`}`);
+    const workers = sessions.filter((s) => s.role === "worker" && s.project === p).sort((a, b) => a.name.localeCompare(b.name));
+    workers.forEach((w, j) => lines.push(`${last ? "   " : "│  "}${j === workers.length - 1 ? "└─" : "├─"} ${w.name} (worker, ${w.status})`));
+  });
+  return lines.join("\n");
+}

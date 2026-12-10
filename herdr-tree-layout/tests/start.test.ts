@@ -25,6 +25,8 @@ const ctx = (o: Partial<StartContext> = {}): StartContext => ({
   models,
   prompts,
   records: {},
+  stateDir: "/state",
+  stateHome: "/state",
   cli: "/bin/herdr-tree",
   home: "/h",
   newId: (kind, key) => `${kind}-${key}-new`,
@@ -83,7 +85,7 @@ describe("starting main", () => {
 
   test("the session learns who it is through its environment", () => {
     const p = plan({ role: "root", name: "main", cwd: "/w" }, ctx({ live: [], liveNames: [], stateHome: "/state" }));
-    expect(envOf(p.hc)).toEqual({ TREE_NAME: "main", TREE_ROLE: "root", TREE_PROJECT: "main", TREE_PARENT: "", HERDR_TREE_HOME: "/state" });
+    expect(envOf(p.hc)).toMatchObject({ TREE_NAME: "main", TREE_ROLE: "root", TREE_PROJECT: "main", TREE_PARENT: "", HERDR_TREE_HOME: "/state" });
   });
 });
 
@@ -175,7 +177,7 @@ describe("names, models and prompts", () => {
 
   test("the role prompt is appended with the session's place in the tree filled in", () => {
     const c = claudeArgs(plan({ role: "worker", name: "w1", cwd: "/w" }, ctx({ caller: fromRokid })).hc);
-    expect(after(c, "--append-system-prompt")).toBe("worker w1 in rokid under rokid via /bin/herdr-tree");
+    expect(after(c, "--append-system-prompt").startsWith("worker w1 in rokid under rokid via /bin/herdr-tree\n\n")).toBe(true);
   });
 
   test("renderRole fills every placeholder and leaves unknown ones", () => {
@@ -238,16 +240,8 @@ describe("the worker advisor", () => {
   });
 });
 
-describe("answers as MCP events", () => {
-  const events = { delivery: "mcp-events", stateDir: "/state", stateHome: "/state" };
-  const glasses = () => plan({ role: "project", name: "glasses", cwd: "/w" }, ctx({ caller: fromMain, ...events }));
-
-  test("hc-send, the default, launches as before", () => {
-    const p = plan({ role: "project", name: "glasses", cwd: "/w" }, ctx({ caller: fromMain }));
-    expect(p.files).toEqual([]);
-    expect(claudeArgs(p.hc)).not.toContain("--mcp-config");
-    expect(Object.keys(envOf(p.hc)).filter((k) => k.startsWith("MCP_EVENTS"))).toEqual([]);
-  });
+describe("what reaches a session, as MCP events", () => {
+  const glasses = () => plan({ role: "project", name: "glasses", cwd: "/w" }, ctx({ caller: fromMain }));
 
   test("a coordinator gets its own herdr-tree MCP server, knowing who it serves", () => {
     const p = glasses();
@@ -263,10 +257,18 @@ describe("answers as MCP events", () => {
     expect(after(claudeArgs(p.hc), "--mcp-config")).toBe("/state/mcp/glasses.json");
   });
 
+  test("so does a worker, which hears messages from its coordinator", () => {
+    const p = plan({ role: "worker", name: "w1", cwd: "/w" }, ctx({ caller: fromRokid }));
+    expect(JSON.parse(p.files[0].content).mcpServers["herdr-tree"].args).toEqual(
+      ["mcp", "--name", "w1", "--role", "worker", "--project", "rokid", "--parent", "rokid", "--home", "/state"]);
+    expect(after(claudeArgs(p.hc), "--mcp-config")).toBe("/state/mcp/w1.json");
+    expect(envOf(p.hc)).toMatchObject({ MCP_EVENTS_SERVERS: "herdr-tree", MCP_EVENTS_STATE: "/state/mcp-events/w1" });
+  });
+
   // AgentPolyfill c7c888b redacts every value of a stdio server's env as a secret
   // (claude-code/src/helper.ts:302), which blanked names like "main" and "rokid" out of events
   test("the server config has no env, so no tree name is redacted as a secret", () => {
-    for (const p of [glasses(), plan({ role: "root", name: "main", cwd: "/w" }, ctx({ live: [], liveNames: [], ...events }))]) {
+    for (const p of [glasses(), plan({ role: "root", name: "main", cwd: "/w" }, ctx({ live: [], liveNames: [] }))]) {
       const server = JSON.parse(p.files[0].content).mcpServers["herdr-tree"];
       expect(server.env).toBeUndefined();
     }
@@ -279,46 +281,49 @@ describe("answers as MCP events", () => {
     });
   });
 
-  test("answers wake the session at once, never throttled: no gap, no hourly cap, no batching wait", () => {
+  test("events wake the session at once, never throttled: no gap, no hourly cap, no batching wait", () => {
     expect(envOf(glasses().hc)).toMatchObject({ MCP_EVENTS_WAKE_GAP_S: "0", MCP_EVENTS_WAKES_PER_HOUR: "0", MCP_EVENTS_BATCH_MS: "0" });
   });
 
-  test("the role prompt says to watch ask.answered at start", () => {
-    const prompt = after(claudeArgs(glasses().hc), "--append-system-prompt");
-    expect(prompt.startsWith("coordinator glasses of glasses under main")).toBe(true);
-    expect(prompt).toContain("watch_event");
-    expect(prompt).toContain("ask.answered");
+  test("Main and coordinators watch answers and messages; a worker, messages alone", () => {
+    const text = (p: { hc: string[] }) => after(claudeArgs(p.hc), "--append-system-prompt");
+    const lead = text(glasses());
+    expect(lead.startsWith("coordinator glasses of glasses under main")).toBe(true);
+    expect(lead).toContain("watch_event");
+    expect(lead).toContain("herdr-tree's ask.answered event and herdr-tree's message.received event");
+    const worker = text(plan({ role: "worker", name: "w1", cwd: "/w" }, ctx({ caller: fromRokid })));
+    expect(worker).toContain("herdr-tree's message.received event");
+    expect(worker).not.toContain("ask.answered");
   });
 
   test("plugin folders from config are loaded", () => {
-    const c = claudeArgs(plan({ role: "root", name: "main", cwd: "/w" }, ctx({ live: [], liveNames: [], ...events, pluginDirs: ["/scratch/mod"] })).hc);
+    const c = claudeArgs(plan({ role: "root", name: "main", cwd: "/w" }, ctx({ live: [], liveNames: [], pluginDirs: ["/scratch/mod"] })).hc);
     expect(after(c, "--plugin-dir")).toBe("/scratch/mod");
   });
 
-  test("workers, who raise no asks, launch as before", () => {
-    const p = plan({ role: "worker", name: "w1", cwd: "/w" }, ctx({ caller: fromRokid, ...events }));
-    expect(p.files).toEqual([]);
-    expect(claudeArgs(p.hc)).not.toContain("--mcp-config");
+  test("the SendMessage hook is still set, so a send to a tree session is pointed at send_message", () => {
+    const settings = JSON.parse(after(claudeArgs(glasses().hc), "--settings"));
+    expect(settings.hooks.PreToolUse[0]).toMatchObject({ matcher: "SendMessage", hooks: [{ command: "'/bin/herdr-tree' guard" }] });
   });
 });
 
-describe("making sure an mcp-events session watches", () => {
-  const events = { delivery: "mcp-events", stateDir: "/state", stateHome: "/state" };
+describe("making sure a session watches", () => {
   const record = { name: "main", role: "root" as const, project: "main", cwd: "/w/old", sid: "old-sid" };
   const last = (hc: string[]) => hc[hc.length - 1];
-  const resume = (o: Partial<StartContext> = {}) => plan({ name: "main", resume: true }, ctx({ live: [], liveNames: [], records: { main: record }, ...events, ...o }));
+  const resume = (o: Partial<StartContext> = {}) => plan({ name: "main", resume: true }, ctx({ live: [], liveNames: [], records: { main: record }, ...o }));
 
   test("a resumed session with no watch is told to watch, then wait", () => {
-    const seen: string[][] = [];
-    const p = resume({ isWatching: (state, cwd) => (seen.push([state, cwd]), false) });
-    expect(seen).toEqual([["/state/mcp-events/main", "/w/old"]]);
+    const seen: [string, string, string[]][] = [];
+    const p = resume({ isWatching: (state, cwd, events) => (seen.push([state, cwd, events]), false) });
+    expect(seen).toEqual([["/state/mcp-events/main", "/w/old", ["ask.answered", "message.received"]]]);
     expect(last(p.hc)).toContain("list_watches");
     expect(last(p.hc)).toContain("watch_event");
     expect(last(p.hc)).toContain("ask.answered");
+    expect(last(p.hc)).toContain("message.received");
     expect(last(p.hc)).toMatch(/wait/i);
   });
 
-  test("both prompts say a stopped herdr-tree watch is re-made, and that unwatched, answers do not arrive", () => {
+  test("both prompts say a stopped herdr-tree watch is re-made, and that unwatched, nothing arrives", () => {
     const role = after(claudeArgs(resume({ isWatching: () => false }).hc), "--append-system-prompt");
     for (const text of [role, last(resume({ isWatching: () => false }).hc)]) {
       expect(text).toContain("unwatch_event");
@@ -332,26 +337,25 @@ describe("making sure an mcp-events session watches", () => {
     }
   });
 
-  test("a resumed session whose watch is saved resumes it by itself: no prompt", () => {
+  test("a resumed session whose watches are saved resumes them by itself: no prompt", () => {
     expect(last(resume({ isWatching: () => true }).hc)).not.toContain("watch_event");
   });
 
   test("a coordinator started without a brief is told to watch", () => {
-    const p = plan({ role: "project", name: "glasses", cwd: "/w" }, ctx({ caller: fromMain, ...events, isWatching: () => false }));
+    const p = plan({ role: "project", name: "glasses", cwd: "/w" }, ctx({ caller: fromMain, isWatching: () => false }));
     expect(last(p.hc)).toContain("watch_event");
   });
 
   test("with a brief, the brief alone: the role prompt says to watch first", () => {
-    const p = plan({ role: "project", name: "glasses", cwd: "/w", brief: "Do X" }, ctx({ caller: fromMain, ...events, isWatching: () => false }));
+    const p = plan({ role: "project", name: "glasses", cwd: "/w", brief: "Do X" }, ctx({ caller: fromMain, isWatching: () => false }));
     expect(last(p.hc)).toBe("Do X");
   });
 
-  test("hc-send sessions and workers resume without a prompt", () => {
-    const hcSend = plan({ name: "main", resume: true }, ctx({ live: [], liveNames: [], records: { main: record }, isWatching: () => false }));
-    expect(last(hcSend.hc)).not.toContain("watch_event");
+  test("a resumed worker is told to watch for messages", () => {
     const w = { name: "w1", role: "worker" as const, project: "rokid", cwd: "/w", sid: "w-sid" };
-    const worker = plan({ name: "w1", resume: true }, ctx({ live: [main, rokid], records: { w1: w }, ...events, isWatching: () => false }));
-    expect(last(worker.hc)).not.toContain("watch_event");
+    const worker = plan({ name: "w1", resume: true }, ctx({ live: [main, rokid], records: { w1: w }, isWatching: () => false }));
+    expect(last(worker.hc)).toContain("message.received");
+    expect(last(worker.hc)).not.toContain("ask.answered");
   });
 });
 

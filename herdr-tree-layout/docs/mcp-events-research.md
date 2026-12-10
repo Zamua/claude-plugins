@@ -53,6 +53,8 @@ Source: https://code.claude.com/docs/en/channels-reference and https://code.clau
 
 ## What this means for the build
 
+(Written for the first build. Since then `hc-send` and the `AnswerDelivery` port are gone: events are the only delivery, and the same server carries `message.received` and the `send_message` tool. See the README.)
+
 The adapters plug in behind the `AnswerDelivery` port, and config picks one: `hc-send` is the default, then `mcp-events`, then optionally `channel`.
 
 **The per-session herdr-tree MCP server (stdio).** `herdr-tree start` attaches it with `--mcp-config`. It speaks 2026-07-28 and offers:

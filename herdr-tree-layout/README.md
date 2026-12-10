@@ -6,8 +6,9 @@ A [Herdr app](https://herdr.dev) layout for running a tree of Claude Code sessio
 2. **Project coordinators**, one per project: report status to Main and manage workers.
 3. **Workers**: implement features, fix bugs, investigate. They do the long-running work.
 
-Sessions message each other with Claude Code's own SendMessage, and only along the tree: Main and its
-coordinators, a coordinator and its workers. A hook blocks any message that skips a level.
+Sessions message each other with the `send_message` tool of their herdr-tree MCP server, and only along
+the tree: Main and its coordinators, a coordinator and its workers. The server refuses any message that
+skips a level, and a hook turns Claude Code's own SendMessage away from tree sessions.
 
 A Stop hook keeps a coordinator's questions for the person from getting lost in its chat. When a
 coordinator's reply ends with a question put to the person and the turn raised no ask, the hook
@@ -20,8 +21,8 @@ The window is a rail of buttons (Agents, for now), the menu for the selected but
 chat with the selected agent, and an inbox of the asks Main and the coordinators raised for you,
 with any tree session held up by a prompt (workspace trust, a permission dialog) listed first. Its
 **Open** shows that session so you can answer the prompt there; nothing is accepted for you.
-Clicking an ask opens it: pick an option or write an answer, and it is typed into the asking
-session's chat. Main hears every answer too, so it knows what the person decided across projects.
+Clicking an ask opens it: pick an option or write an answer, and it reaches the asking
+session as an `ask.answered` event. Main hears every answer too, so it knows what the person decided across projects.
 
 ## Install
 
@@ -78,16 +79,26 @@ worker.
 { "workerAdvisor": "opus" }
 ```
 
-How answers travel is set by `delivery` in the same file. `hc-send`, the default, types them into
-the chat. `mcp-events` gives Main and each coordinator a herdr-tree MCP server of its own
-(`herdr-tree mcp`): the tools `ask` and `close_ask`, and the person's answers as `ask.answered`
-events ([SEP-3415](https://github.com/modelcontextprotocol/modelcontextprotocol/blob/main/seps/3415-events-extension.md),
-push and poll). Until Claude Code supports Events itself, the client is the
+Every session gets a herdr-tree MCP server of its own (`herdr-tree mcp`), the tree's one bus:
+
+- Tools: `ask` and `close_ask` (Main and coordinators), `send_message {to, text}` and `list_tree`.
+  `send_message` enforces the tree rule: a session messages only its parent and its own children, and
+  only a session that is running.
+- Events ([SEP-3415](https://github.com/modelcontextprotocol/modelcontextprotocol/blob/main/seps/3415-events-extension.md),
+  push and poll): `ask.answered` (the person's answers: Main hears all of them, a coordinator its own)
+  and `message.received` (messages from other tree sessions; a worker hears only these). Both are read
+  from folders under the state folder (`asks/`, `inbox/<name>/`), and a change wakes the push at once.
+
+Answers and messages reach a session only as events. Until Claude Code supports Events itself, the
+client is the
 [mcp-events](https://github.com/idosal/AgentPolyfill/tree/main/polyfills/events/claude-code) plugin,
-loaded from `pluginDirs` or installed. Notes: `docs/mcp-events-research.md`.
+loaded from `pluginDirs` or installed; each session is told to `watch_event` the events it needs at
+start. A `PreToolUse` hook on Claude Code's own SendMessage denies a send to a tree session and points
+at `send_message`; names outside the tree (subagents, sessions you started by hand) pass. Notes:
+`docs/mcp-events-research.md`.
 
 ```json
-{ "delivery": "mcp-events", "pluginDirs": ["/path/to/AgentPolyfill/polyfills/events/claude-code/mod"] }
+{ "pluginDirs": ["/path/to/AgentPolyfill/polyfills/events/claude-code/mod"] }
 ```
 
 A coordinator started without `--cwd` works in its own folder, `<projectsRoot>/<name>`, created if

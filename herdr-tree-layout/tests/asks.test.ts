@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, test } from "bun:test";
 import { mkdtemp, readdir } from "fs/promises";
 import { tmpdir } from "os";
 import { join } from "path";
-import { answerAsk, audience, closeAsk, createAsk, deliveryText, listAsks } from "../lib/asks";
+import { answerAsk, audience, closeAsk, createAsk, deliveries, listAsks } from "../lib/asks";
 import type { Session } from "../lib/tree";
 
 const rokid = { name: "rokid", role: "project" as const, project: "rokid" };
@@ -76,20 +76,6 @@ describe("the inbox", () => {
   });
 });
 
-describe("delivering an answer", () => {
-  test("the asking session reads which ask it was and what the person chose", async () => {
-    const a = await createAsk(dir, { title: "Which SDK?", options: ["AIUI", "Glasses SDK"] }, rokid, at(0));
-    const done = await answerAsk(dir, a.id, "Glasses SDK", at(1));
-    expect(deliveryText(done)).toBe('[inbox A1] You asked: "Which SDK?" The person answered: Glasses SDK');
-  });
-
-  test("Main reads who asked, which ask it was and what the person chose", async () => {
-    const a = await createAsk(dir, { title: "Which SDK?" }, rokid, at(0));
-    const done = await answerAsk(dir, a.id, "Glasses SDK", at(1));
-    expect(deliveryText(done, false)).toBe('[inbox A1] rokid asked: "Which SDK?" The person answered: Glasses SDK');
-  });
-});
-
 describe("who learns of an answer", () => {
   const s = (address: string, name: string, role: Session["role"], created = 0): Session =>
     ({ address, name, role, project: role === "root" ? "main" : name, parent: "", space: "", tab: "", status: "idle", created });
@@ -111,5 +97,16 @@ describe("who learns of an answer", () => {
   test("the newest session of each, as a restart leaves the old one briefly alive", () => {
     const live = [s("t1", "main", "root", 1), s("t2", "main2", "root", 5), s("t5", "rokid", "project", 1), s("t6", "rokid", "project", 9)];
     expect(who(audience(ask, live))).toEqual([["t6", true], ["t2", false]]);
+  });
+
+  test("the answer reaches both as events: each running reader is delivered to", () => {
+    expect(deliveries(ask, [s("t1", "main", "root"), s("t5", "rokid", "project")]).map((d) => [d.name, d.asker, d.delivered])).toEqual([["rokid", true, true], ["main", false, true]]);
+  });
+
+  test("an asker that is not running is reported first, and Main still receives it", () => {
+    expect(deliveries({ ...ask, from: "gone" }, [s("t1", "main", "root")])).toEqual([
+      { name: "gone", address: null, asker: true, delivered: false },
+      { name: "main", address: "t1", asker: false, delivered: true },
+    ]);
   });
 });
