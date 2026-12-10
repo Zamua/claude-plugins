@@ -41,6 +41,17 @@ export default Plugin.define({
       }
     })();
 
+    // The 2.5.1 TUI makes no session until something is typed, so no creation event comes: make the
+    // session the launch named, then begin it. A session that already exists is left to its events.
+    if (sid && !(done && existsSync(done) && readFileSync(done, "utf8") === sid)) {
+      void (async () => {
+        try {
+          await ctx.session.create({ id: sid, title: env.TREE_NAME });
+        } catch {}
+        await begin(sid).catch(() => {});
+      })();
+    }
+
     // The end of a turn goes to the stop guard, which never blocks and prints nothing
     await ctx.session.hook("experimental.idle", async (e: any) => {
       try {
