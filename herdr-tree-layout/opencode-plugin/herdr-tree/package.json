@@ -1,0 +1,6 @@
+{
+  "name": "herdr-tree-opencode",
+  "private": true,
+  "type": "module",
+  "exports": { ".": "./index.ts", "./tui": "./tui.ts" }
+}
