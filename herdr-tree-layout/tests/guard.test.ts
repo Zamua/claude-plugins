@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { cleanName, decide, hookOutput } from "../lib/guard";
+import { cleanName, decide, hookOutput, route } from "../lib/guard";
 import type { Session } from "../lib/tree";
 
 const s = (name: string, role: Session["role"], project: string, parent: string): Session => ({
@@ -15,38 +15,63 @@ const live = [
 const send = (to: string) => ({ tool_name: "SendMessage", tool_input: { to, message: "hi" } });
 
 describe("messages follow the tree", () => {
+  const ok = { allow: true };
   test("a worker messages its coordinator", () => {
-    expect(decide(send("rokid"), { name: "rokid-sdk", parent: "rokid" }, live)).toEqual({ allow: true });
+    expect(route("rokid", { name: "rokid-sdk", parent: "rokid" }, live)).toEqual(ok);
   });
 
   test("a coordinator messages its workers and main", () => {
-    expect(decide(send("rokid-sdk"), { name: "rokid", parent: "main" }, live)).toEqual({ allow: true });
-    expect(decide(send("main"), { name: "rokid", parent: "main" }, live)).toEqual({ allow: true });
+    expect(route("rokid-sdk", { name: "rokid", parent: "main" }, live)).toEqual(ok);
+    expect(route("main", { name: "rokid", parent: "main" }, live)).toEqual(ok);
   });
 
   test("main messages its coordinators", () => {
-    expect(decide(send("inkframe"), { name: "main", parent: "" }, live)).toEqual({ allow: true });
+    expect(route("inkframe", { name: "main", parent: "" }, live)).toEqual(ok);
   });
 
   test("main cannot skip a coordinator to reach a worker", () => {
-    const d = decide(send("rokid-sdk"), { name: "main", parent: "" }, live);
+    const d = route("rokid-sdk", { name: "main", parent: "" }, live);
     expect(d.allow).toBe(false);
-    expect(!d.allow && d.reason).toMatch(/rokid-sdk reports to rokid/);
+    expect(!d.allow && d.reason).toMatch(/Messages follow the tree: main talks only to its parent and its own children. rokid-sdk reports to rokid/);
   });
 
   test("a worker cannot skip its coordinator to reach main", () => {
-    const d = decide(send("main"), { name: "rokid-sdk", parent: "rokid" }, live);
+    const d = route("main", { name: "rokid-sdk", parent: "rokid" }, live);
     expect(d.allow).toBe(false);
-    expect(!d.allow && d.reason).toMatch(/send it to rokid/);
+    expect(!d.allow && d.reason).toMatch(/main is the root; send it to rokid, your parent/);
   });
 
   test("siblings and other branches go through the parent", () => {
-    expect(decide(send("rokid-ui"), { name: "rokid-sdk", parent: "rokid" }, live).allow).toBe(false);
-    expect(decide(send("inkframe"), { name: "rokid", parent: "main" }, live).allow).toBe(false);
+    expect(route("rokid-ui", { name: "rokid-sdk", parent: "rokid" }, live).allow).toBe(false);
+    expect(route("inkframe", { name: "rokid", parent: "main" }, live).allow).toBe(false);
+  });
+
+  test("a name that is not a running session, or the sender itself, is refused", () => {
+    expect(route("a1b2c3", { name: "rokid-sdk", parent: "rokid" }, live).allow).toBe(false);
+    expect(route("rokid-sdk", { name: "rokid-sdk", parent: "rokid" }, live).allow).toBe(false);
+  });
+});
+
+describe("the SendMessage hook points tree sessions at send_message", () => {
+  const me = { name: "rokid-sdk", parent: "rokid" };
+
+  test("a send to a tree session is denied, whether the tree rule would allow it or not", () => {
+    for (const to of ["rokid", "rokid-ui", "main"]) {
+      const d = decide(send(to), me, live);
+      expect(d.allow).toBe(false);
+      expect(!d.allow && d.reason).toContain("mcp__herdr-tree__send_message");
+    }
+  });
+
+  test("a send the tree rule would refuse also says why", () => {
+    const d = decide(send("main"), me, live);
+    expect(!d.allow && d.reason).toMatch(/send it to rokid, your parent/);
+    const fine = decide(send("rokid"), me, live);
+    expect(!fine.allow && fine.reason).not.toMatch(/Messages follow the tree/);
   });
 
   test("names outside the tree pass: subagents and hand-started sessions", () => {
-    expect(decide(send("a1b2c3"), { name: "rokid-sdk", parent: "rokid" }, live)).toEqual({ allow: true });
+    expect(decide(send("a1b2c3"), me, live)).toEqual({ allow: true });
   });
 
   test("a session outside the tree is not guarded", () => {

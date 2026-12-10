@@ -1,8 +1,10 @@
 // Plans one `hc run` that starts a Claude session in the tree: its role, parent, model, space and tab.
 // Pure: the CLI gathers the live tree, config and records, then runs what this returns.
 
+import { ANSWERED } from "./events";
 import { claude, DEFAULT_WORKER_ADVISOR } from "./harness/claude";
 import type { Harness, Model } from "./harness/port";
+import { RECEIVED } from "./messages";
 import { newest, type Role, type Session } from "./tree";
 
 export type { Model };
@@ -51,13 +53,11 @@ export interface StartContext {
   cli: string;
   home: string;
   stateHome?: string;
-  // How answers reach the session (config `delivery`); hc-send, the default, adds nothing to the launch
-  delivery?: string;
   // Where per-session files go (the state folder), and plugin folders to load (config `pluginDirs`)
   stateDir?: string;
-  // Whether the session's events polyfill already watches ask.answered (lib/watches.ts), by its
+  // Whether the session's events polyfill already watches these events (lib/watches.ts), by its
   // MCP_EVENTS_STATE folder and working folder
-  isWatching?: (state: string, cwd: string) => boolean;
+  isWatching?: (state: string, cwd: string, events: string[]) => boolean;
   pluginDirs?: string[];
   // Where new projects get their folder when started without --cwd (config `projectsRoot`)
   projectsRoot?: string;
@@ -118,57 +118,67 @@ function parentOf(role: Role, project: string, ctx: StartContext): string {
   return lead.name;
 }
 
-// Answers as MCP events (config `delivery: "mcp-events"`): the session gets its own herdr-tree MCP
-// server (lib/mcp.ts), and the AgentPolyfill mcp-events plugin, from `pluginDirs` or installed, is its
+// What reaches a session arrives as MCP events: the session gets its own herdr-tree MCP server
+// (lib/mcp.ts), and the AgentPolyfill mcp-events plugin, from `pluginDirs` or installed, is its
 // Events client. The plugin reads servers from MCP_EVENTS_CONFIG, not --mcp-config, so one file serves
-// both. Workers raise no asks and launch as before.
+// both. Main and coordinators hear the person's answers (ask.answered) and messages (message.received);
+// a worker, only messages.
 //
 // The polyfill subscribes only when Claude calls its watch_event tool, hence the line in the prompt.
 // Once Claude Code supports Events natively it subscribes by itself: drop the prompt line, the
 // MCP_EVENTS_* variables and the plugin, and keep the server.
-// What a session needs to keep receiving answers: a stopped watch is not re-made blindly. herdr-tree
+// What a session needs to keep receiving them: a stopped watch is not re-made blindly. herdr-tree
 // itself changes the server's command now and then, which the polyfill reports as the server pointing
 // somewhere else; the session re-watches only once its own config still runs the local herdr-tree as itself.
-const KEEP = (config: string, cli: string, name: string) =>
-  `While no watch runs, answers do NOT reach you: check \`herdr-tree asks --all\`. ` +
-  `If mcp-events says the herdr-tree watch stopped because the server changed, read ${config}: ` +
-  `if it still runs ${cli} with \`mcp\` and \`--name ${name}\`, unwatch_event the stopped watch and watch ask.answered again; ` +
-  `if not, raise an ask instead of watching.`;
+const eventsOf = (role: Role) => (role === "worker" ? [RECEIVED] : [ANSWERED, RECEIVED]);
 
-const WATCH = (keep: string) => "\n\nThe person's answers to your inbox asks arrive as MCP events from the herdr-tree server. " +
-  "At the start of the session, before anything else, call watch_event for herdr-tree's ask.answered event, once. " +
+const KEEP = (config: string, cli: string, name: string, events: string[]) =>
+  `While a watch is not running you do NOT receive ${events.includes(ANSWERED) ? "answers or messages" : "messages"}` +
+  `${events.includes(ANSWERED) ? ": check `herdr-tree asks --all` for answers" : ""}. ` +
+  `If mcp-events says a herdr-tree watch stopped because the server changed, read ${config}: ` +
+  `if it still runs ${cli} with \`mcp\` and \`--name ${name}\`, unwatch_event the stopped watch and watch that event again; ` +
+  `if not, ${events.includes(ANSWERED) ? "raise an ask instead of watching" : "carry on without watching"}.`;
+
+const names = (events: string[]) => events.map((e) => `herdr-tree's ${e} event`).join(" and ");
+
+const WATCH = (events: string[], keep: string) =>
+  `\n\nWhat reaches you arrives as MCP events from the herdr-tree server: ${events.includes(ANSWERED) ? "the person's answers to your inbox asks (ask.answered), and " : ""}messages from your parent and children (message.received). ` +
+  `At the start of the session, before anything else, call watch_event once for ${names(events)}. ` +
   `When an event wakes you, read it with get_event. ${keep}`;
 
 // The first turn of a session resumed, or started without a brief, that does not watch yet: a saved
 // watch resumes by itself when the session starts, and a second watch_event would add a duplicate
-const WATCH_NOW = (keep: string) => "Check list_watches for a watch on herdr-tree's ask.answered event. If there is none, call watch_event for it, once. " +
-  `${keep} Then wait: do nothing more until a message or an event arrives.`;
+const WATCH_NOW = (events: string[], keep: string) =>
+  `Check list_watches for a watch on ${names(events)}. For each one without a watch, call watch_event for it, once. ` +
+  `${keep} Then wait: do nothing more until an event arrives.`;
 
 // The server learns whose it is from its args, never its env: the polyfill redacts every env value of
 // a stdio server as a secret (AgentPolyfill c7c888b, claude-code/src/helper.ts:302), and would blank
 // "main", "rokid" or "project" wherever they appear in an event. It redacts no args.
 function eventsLaunch(name: string, ctx: StartContext, who: { role: Role; project: string; parent: string }) {
-  if (!ctx.stateDir) throw new Error("mcp-events delivery needs the state folder.");
+  if (!ctx.stateDir) throw new Error("A session needs the state folder for its MCP server.");
   const config = `${ctx.stateDir}/mcp/${name}.json`;
+  const events = eventsOf(who.role);
   const server = {
     command: ctx.cli,
     args: ["mcp", "--name", name, "--role", who.role, "--project", who.project, "--parent", who.parent, "--home", ctx.stateDir],
   };
   const state = `${ctx.stateDir}/mcp-events/${name}`;
+  const keep = KEEP(config, ctx.cli, name, events);
   return {
-    isWatching: (cwd: string) => ctx.isWatching?.(state, cwd) ?? false,
+    isWatching: (cwd: string) => ctx.isWatching?.(state, cwd, events) ?? false,
     files: [{ path: config, content: `${JSON.stringify({ mcpServers: { "herdr-tree": server } }, null, 2)}\n` }],
     args: ["--mcp-config", config, ...(ctx.pluginDirs ?? []).flatMap((d) => ["--plugin-dir", d])],
     env: {
       MCP_EVENTS_CONFIG: config, MCP_EVENTS_SERVERS: "herdr-tree",
       MCP_EVENTS_STATE: state,
-      // Answers wake the session at once and are never throttled. In AgentPolyfill c7c888b, 0 turns
+      // Events wake the session at once and are never throttled. In AgentPolyfill c7c888b, 0 turns
       // off the per-watch gap and the hourly cap (core/src/wake.ts:14-15, 39-44, 169), and the batch
       // wait is a plain timeout of BATCH_MS (claude-code/src/helper.ts:101, 139-146)
       MCP_EVENTS_WAKE_GAP_S: "0", MCP_EVENTS_WAKES_PER_HOUR: "0", MCP_EVENTS_BATCH_MS: "0",
     },
-    prompt: WATCH(KEEP(config, ctx.cli, name)),
-    first: WATCH_NOW(KEEP(config, ctx.cli, name)),
+    prompt: WATCH(events, keep),
+    first: WATCH_NOW(events, keep),
   };
 }
 
@@ -232,19 +242,19 @@ export function plan(req: StartRequest, ctx: StartContext): Plan {
     ...(ctx.stateHome ? { HERDR_TREE_HOME: ctx.stateHome } : {}),
   };
   const model = ctx.models[role];
-  const events = ctx.delivery === "mcp-events" && role !== "worker" ? eventsLaunch(name, ctx, { role, project, parent }) : null;
-  const prompt = renderRole(ctx.prompts[role], { name, role, project, parent, cli: ctx.cli }) + (events?.prompt ?? "");
+  const events = eventsLaunch(name, ctx, { role, project, parent });
+  const prompt = renderRole(ctx.prompts[role], { name, role, project, parent, cli: ctx.cli }) + events.prompt;
   const { advisor, notes } = role === "worker" ? harness.advisor(ctx.workerAdvisor, model.model) : { notes: [] as string[] };
   const argv = harness.launch({
-    name, role, model, sid, resume: Boolean(record), prompt, cli: ctx.cli, advisor, extraArgs: events?.args ?? [],
-    firstPrompt: req.brief || (events && !events.isWatching(cwd) ? events.first : undefined),
+    name, role, model, sid, resume: Boolean(record), prompt, cli: ctx.cli, advisor, extraArgs: events.args,
+    firstPrompt: req.brief || (events.isWatching(cwd) ? undefined : events.first),
   });
   const hc = [
     "run", "--bg", "--json", "--no-parent", "--no-notify", "--keep", "--name", name, "--cwd", cwd,
     ...Object.entries(labels).flatMap(([k, v]) => ["--label", `${k}=${v}`]),
-    "--", "env", ...Object.entries({ ...env, ...events?.env }).map(([k, v]) => `${k}=${v}`), ...argv,
+    "--", "env", ...Object.entries({ ...env, ...events.env }).map(([k, v]) => `${k}=${v}`), ...argv,
   ];
-  return { hc, files: events?.files ?? [], dirs: own ? [cwd] : [], record: { name, role, project, cwd, sid, space, tab }, renames, advisor, notes };
+  return { hc, files: events.files, dirs: own ? [cwd] : [], record: { name, role, project, cwd, sid, space, tab }, renames, advisor, notes };
 }
 
 // A record as the CLI writes it: the plan's record and when it started

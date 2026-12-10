@@ -20,9 +20,8 @@ const record = { name: "w1", role: "worker" as const, project: "rokid", cwd: "/o
 
 const base = (o: Partial<StartContext> = {}): StartContext => ({
   caller: null, live: [main, rokid], liveNames: ["main", "rokid"], models, prompts, records: {},
-  cli: "/bin/herdr-tree", home: "/h", stateHome: "/state", newId: (kind, key) => `${kind}-${key}-new`, uuid: () => "uuid-1", ...o,
+  cli: "/bin/herdr-tree", home: "/h", stateHome: "/state", stateDir: "/st", pluginDirs: ["/plug"], isWatching: () => false, newId: (kind, key) => `${kind}-${key}-new`, uuid: () => "uuid-1", ...o,
 });
-const events = { delivery: "mcp-events", stateDir: "/st", pluginDirs: ["/plug"] };
 const fromMain = { name: "main", role: "root" as const, project: "main" };
 const fromRokid = { name: "rokid", role: "project" as const, project: "rokid" };
 
@@ -35,10 +34,10 @@ const cases: { [name: string]: [StartRequest, StartContext] } = {
   "worker weak advisor": [{ role: "worker", name: "w1" }, base({ caller: fromRokid, workerAdvisor: "haiku" })],
   "worker fable advisor": [{ role: "worker", name: "w1" }, base({ caller: fromRokid, workerAdvisor: "fable" })],
   "resumed worker": [{ name: "w1", resume: true }, base({ caller: fromRokid, records: { w1: record }, liveSpaces: ["spold"], liveTabs: ["tbold"] })],
-  "root, events": [{ role: "root", name: "main", cwd: "/w" }, base({ live: [], liveNames: [], ...events, isWatching: () => false })],
-  "root, events, watching": [{ role: "root", name: "main", cwd: "/w" }, base({ live: [], liveNames: [], ...events, isWatching: () => true })],
-  "coordinator, events, brief": [{ role: "project", name: "rokid2", project: "rk2", brief: "b" }, base({ caller: fromMain, ...events })],
-  "worker, events": [{ role: "worker", name: "w1" }, base({ caller: fromRokid, ...events })],
+  "root, no watch yet": [{ role: "root", name: "main", cwd: "/w" }, base({ live: [], liveNames: [] })],
+  "root, watching": [{ role: "root", name: "main", cwd: "/w" }, base({ live: [], liveNames: [], isWatching: () => true })],
+  "coordinator, brief, no watch yet": [{ role: "project", name: "rokid2", project: "rk2", brief: "b" }, base({ caller: fromMain })],
+  "worker, no watch yet": [{ role: "worker", name: "w1" }, base({ caller: fromRokid })],
 };
 
 test("the launch of every case is as it was", () => {

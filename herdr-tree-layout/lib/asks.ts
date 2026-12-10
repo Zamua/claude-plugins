@@ -1,5 +1,5 @@
 // The person's inbox: one JSON file per ask, <dir>/A<n>.json. Main and project coordinators raise
-// them; the inbox answers them, and an answer port (lib/delivery.ts) tells the asker and Main.
+// them; the inbox answers them, and each answer reaches the asker and Main as an ask.answered event (lib/mcp.ts).
 
 import { mkdir, readdir, readFile, rename, writeFile } from "fs/promises";
 import { join } from "path";
@@ -125,8 +125,18 @@ export function audience(ask: Ask, live: Session[]): Reader[] {
   ];
 }
 
-// What a reader is told once the person answers: the asker its own question, Main someone else's
-export function deliveryText(ask: Ask, asker = true): string {
-  return `[inbox ${ask.id}] ${asker ? "You" : ask.from} asked: "${ask.title}" The person answered: ${ask.answer ?? ""}`;
+export interface Delivered {
+  name: string;
+  address: string | null;
+  asker: boolean;
+  delivered: boolean;
 }
 
+// Who will receive an answer: the answer is already in the asks folder, which each reader's herdr-tree
+// MCP server (lib/mcp.ts) reads and pushes as an ask.answered event, so a running reader gets it. The
+// asker not running is reported first.
+export function deliveries(ask: Ask, live: Session[]): Delivered[] {
+  const readers = audience(ask, live);
+  const out: Delivered[] = readers.map(({ session, asker }) => ({ name: session.name, address: session.address, asker, delivered: true }));
+  return readers.some((r) => r.asker) ? out : [{ name: ask.from, address: null, asker: true, delivered: false }, ...out];
+}

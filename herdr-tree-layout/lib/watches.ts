@@ -1,4 +1,4 @@
-// Whether a session's mcp-events polyfill already watches herdr-tree's ask.answered, read-only from
+// Whether a session's mcp-events polyfill already watches all of herdr-tree's given events, read-only from
 // its state. AgentPolyfill c7c888b keeps watches per project folder, not per Claude session:
 // <MCP_EVENTS_STATE>/projects/<sha256(folder) first 16 hex>/watches.json (core/src/store.ts:3-4,
 // 22-24, 106-126), and resumes them when an interactive session starts (mod/hooks/register.ts:398-407,
@@ -12,7 +12,7 @@ import { join, resolve } from "path";
 // changed server stops a watch with "error" (core/src/watcher.ts:373, 429-431); the rest still run.
 const STOPPED = ["error", "ended"];
 
-export function isWatching(state: string, cwd: string): boolean {
+export function isWatching(state: string, cwd: string, events: string[]): boolean {
   // Claude Code gives the helper CLAUDE_PROJECT_DIR with symlinks resolved, and the key is its hash
   let dir = resolve(cwd);
   try {
@@ -23,7 +23,8 @@ export function isWatching(state: string, cwd: string): boolean {
   const key = createHash("sha256").update(dir).digest("hex").slice(0, 16);
   try {
     const saved = JSON.parse(readFileSync(join(state, "projects", key, "watches.json"), "utf8"));
-    return (saved?.watches ?? []).some((w: any) => w?.server === "herdr-tree" && w?.event === "ask.answered" && !STOPPED.includes(w?.status));
+    const running = (saved?.watches ?? []).filter((w: any) => w?.server === "herdr-tree" && !STOPPED.includes(w?.status)).map((w: any) => w?.event);
+    return events.every((e) => running.includes(e));
   } catch {
     return false;
   }

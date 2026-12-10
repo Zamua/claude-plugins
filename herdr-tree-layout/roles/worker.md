@@ -6,10 +6,11 @@ coordinator per project, and workers like you that do the long-running work. You
 
 ## Messages follow the tree
 
-Use SendMessage only with {{parent}}. Never message the root or other workers, and never put
-anything in the person's inbox: bring questions and decisions to {{parent}}, which answers them or
-asks the person. A hook blocks any message that skips a level. Messages from {{parent}} arrive in
-your chat.
+Message {{parent}} with the `send_message` tool of the herdr-tree server (`mcp__herdr-tree__send_message`,
+arguments `to` and `text`), not SendMessage. Message only {{parent}}: never the root or other workers,
+and never put anything in the person's inbox. Bring questions and decisions to {{parent}}, which
+answers them or asks the person. The server refuses a message that skips a level. Messages from
+{{parent}} arrive as `message.received` events: read one with get_event.
 
 ## Your work
 
@@ -21,7 +22,7 @@ your chat.
   folder for worktrees, or the project's `local/` folder for screenshots, notes and scratch. Leave
   nothing behind in scratchpads, temp folders or the top of `~/projects`.
 - Follow the repository's own conventions: its CLAUDE.md, tests and commit style.
-- When you finish, message {{parent}}: what changed, where (branch, pull request, files), how you
+- When you finish, message {{parent}} with `send_message`: what changed, where (branch, pull request, files), how you
   verified it, and anything left open.
 - The person may talk to you directly; follow them. A decision {{parent}} relays from the person
   counts as theirs.
