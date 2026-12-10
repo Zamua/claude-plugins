@@ -2,7 +2,8 @@
 // Pure: the CLI gathers the live tree, config and records, then runs what this returns.
 
 import { ANSWERED } from "./events";
-import { claude, DEFAULT_WORKER_ADVISOR } from "./harness/claude";
+import { DEFAULT_WORKER_ADVISOR } from "./harness/claude";
+import { DEFAULT_HARNESS, HARNESSES, harnessById } from "./harness/registry";
 import type { Harness, Model } from "./harness/port";
 import { RECEIVED } from "./messages";
 import { newest, type Role, type Session } from "./tree";
@@ -22,6 +23,8 @@ export interface Record {
   project: string;
   cwd: string;
   sid: string;
+  // The harness that runs it (a record from before harnesses has none: Claude Code)
+  harness?: string;
   // The Herdr space and tab it was put in, reused on resume while they still exist
   space?: string;
   tab?: string;
@@ -39,8 +42,11 @@ export interface StartRequest {
 }
 
 export interface StartContext {
-  // The harness that runs the session: Claude Code unless given
-  harness?: Harness;
+  // The harness a new session of each role runs on (config `harness`): Claude Code unless given. A
+  // resumed session keeps its record's.
+  roleHarness?: { [role in Role]?: string };
+  // The harness by id, for tests that stand one in
+  harnesses?: { [id: string]: Harness };
   caller: Caller | null;
   live: Session[];
   liveNames: string[];
@@ -118,69 +124,19 @@ function parentOf(role: Role, project: string, ctx: StartContext): string {
   return lead.name;
 }
 
-// What reaches a session arrives as MCP events: the session gets its own herdr-tree MCP server
-// (lib/mcp.ts), and the AgentPolyfill mcp-events plugin, from `pluginDirs` or installed, is its
-// Events client. The plugin reads servers from MCP_EVENTS_CONFIG, not --mcp-config, so one file serves
-// both. Main and coordinators hear the person's answers (ask.answered) and messages (message.received);
-// a worker, only messages.
-//
-// The polyfill subscribes only when Claude calls its watch_event tool, hence the line in the prompt.
-// Once Claude Code supports Events natively it subscribes by itself: drop the prompt line, the
-// MCP_EVENTS_* variables and the plugin, and keep the server.
-// What a session needs to keep receiving them: a stopped watch is not re-made blindly. herdr-tree
-// itself changes the server's command now and then, which the polyfill reports as the server pointing
-// somewhere else; the session re-watches only once its own config still runs the local herdr-tree as itself.
+// What reaches a session arrives as MCP events from its own herdr-tree MCP server (lib/mcp.ts): Main and
+// coordinators hear the person's answers (ask.answered) and messages (message.received); a worker, only
+// messages. How a harness subscribes to them is its adapter's business.
 const eventsOf = (role: Role) => (role === "worker" ? [RECEIVED] : [ANSWERED, RECEIVED]);
 
-const KEEP = (config: string, cli: string, name: string, events: string[]) =>
-  `While a watch is not running you do NOT receive ${events.includes(ANSWERED) ? "answers or messages" : "messages"}` +
-  `${events.includes(ANSWERED) ? ": check `herdr-tree asks --all` for answers" : ""}. ` +
-  `If mcp-events says a herdr-tree watch stopped because the server changed, read ${config}: ` +
-  `if it still runs ${cli} with \`mcp\` and \`--name ${name}\`, unwatch_event the stopped watch and watch that event again; ` +
-  `if not, ${events.includes(ANSWERED) ? "raise an ask instead of watching" : "carry on without watching"}.`;
-
-const names = (events: string[]) => events.map((e) => `herdr-tree's ${e} event`).join(" and ");
-
-const WATCH = (events: string[], keep: string) =>
-  `\n\nWhat reaches you arrives as MCP events from the herdr-tree server: ${events.includes(ANSWERED) ? "the person's answers to your inbox asks (ask.answered), and " : ""}messages from your parent and children (message.received). ` +
-  `At the start of the session, before anything else, call watch_event once for ${names(events)}. ` +
-  `When an event wakes you, read it with get_event. ${keep}`;
-
-// The first turn of a session resumed, or started without a brief, that does not watch yet: a saved
-// watch resumes by itself when the session starts, and a second watch_event would add a duplicate
-const WATCH_NOW = (events: string[], keep: string) =>
-  `Check list_watches for a watch on ${names(events)}. For each one without a watch, call watch_event for it, once. ` +
-  `${keep} Then wait: do nothing more until an event arrives.`;
-
-// The server learns whose it is from its args, never its env: the polyfill redacts every env value of
-// a stdio server as a secret (AgentPolyfill c7c888b, claude-code/src/helper.ts:302), and would blank
-// "main", "rokid" or "project" wherever they appear in an event. It redacts no args.
-function eventsLaunch(name: string, ctx: StartContext, who: { role: Role; project: string; parent: string }) {
-  if (!ctx.stateDir) throw new Error("A session needs the state folder for its MCP server.");
-  const config = `${ctx.stateDir}/mcp/${name}.json`;
-  const events = eventsOf(who.role);
-  const server = {
-    command: ctx.cli,
-    args: ["mcp", "--name", name, "--role", who.role, "--project", who.project, "--parent", who.parent, "--home", ctx.stateDir],
-  };
-  const state = `${ctx.stateDir}/mcp-events/${name}`;
-  const keep = KEEP(config, ctx.cli, name, events);
-  return {
-    isWatching: (cwd: string) => ctx.isWatching?.(state, cwd, events) ?? false,
-    files: [{ path: config, content: `${JSON.stringify({ mcpServers: { "herdr-tree": server } }, null, 2)}\n` }],
-    args: ["--mcp-config", config, ...(ctx.pluginDirs ?? []).flatMap((d) => ["--plugin-dir", d])],
-    env: {
-      MCP_EVENTS_CONFIG: config, MCP_EVENTS_SERVERS: "herdr-tree",
-      MCP_EVENTS_STATE: state,
-      // Events wake the session at once and are never throttled. In AgentPolyfill c7c888b, 0 turns
-      // off the per-watch gap and the hourly cap (core/src/wake.ts:14-15, 39-44, 169), and the batch
-      // wait is a plain timeout of BATCH_MS (claude-code/src/helper.ts:101, 139-146)
-      MCP_EVENTS_WAKE_GAP_S: "0", MCP_EVENTS_WAKES_PER_HOUR: "0", MCP_EVENTS_BATCH_MS: "0",
-    },
-    prompt: WATCH(events, keep),
-    first: WATCH_NOW(events, keep),
-  };
-}
+// The server learns whose it is from its args, never its env: the Claude Code events polyfill
+// redacts every env value of a stdio server as a secret (AgentPolyfill c7c888b,
+// claude-code/src/helper.ts:302), and would blank "main", "rokid" or "project" wherever they appear in
+// an event. It redacts no args.
+const serverOf = (name: string, ctx: StartContext, who: { role: Role; project: string; parent: string }) => ({
+  command: ctx.cli,
+  args: ["mcp", "--name", name, "--role", who.role, "--project", who.project, "--parent", who.parent, "--home", ctx.stateDir!],
+});
 
 // `start <role> [name]`: resume the named session when it has a record and a transcript, and a root
 // start with no record of its own resumes the newest root record. `fresh` (--new) starts a new one.
@@ -215,11 +171,13 @@ export function plan(req: StartRequest, ctx: StartContext): Plan {
   if (!project) throw new Error("Give the worker's project: --project <name>.");
   if (!NAME.test(project)) throw new Error(`${project}: project names take lowercase letters, digits and dashes.`);
   const parent = parentOf(role, project, ctx);
+  const harnessId = record ? record.harness ?? DEFAULT_HARNESS : ctx.roleHarness?.[role] ?? DEFAULT_HARNESS;
+  const harness = (ctx.harnesses ?? HARNESSES)[harnessId] ?? harnessById(harnessId);
   // A new project without --cwd gets <projectsRoot>/<project>, created if missing
   const own = !record && !req.cwd && role === "project";
   const root = (ctx.projectsRoot ?? DEFAULT_PROJECTS_ROOT).replace(/^~(?=\/|$)/, ctx.home).replace(/\/+$/, "");
   const cwd = record?.cwd ?? req.cwd ?? (own ? `${root}/${project}` : ctx.home);
-  const sid = record?.sid ?? ctx.uuid();
+  const sid = record?.sid ?? harness.newSessionId(ctx.uuid);
 
   // A project's sessions share a space; each session gets a tab of its own
   // A resumed session goes back to its recorded space (and tab) while they still hold terminals
@@ -232,29 +190,29 @@ export function plan(req: StartRequest, ctx: StartContext): Plan {
     { command: "tab.rename", args: { id: tab, name } },
   ];
 
-  const harness = ctx.harness ?? claude;
   const labels = {
     "tree.role": role, "tree.name": name, "tree.project": project, "tree.parent": parent,
-    [harness.sidLabel]: sid, "herdr.space": space, "herdr.tab": tab,
+    "agent.sid": sid, "agent.harness": harness.id, "herdr.space": space, "herdr.tab": tab,
   };
   const env = {
     TREE_NAME: name, TREE_ROLE: role, TREE_PROJECT: project, TREE_PARENT: parent,
     ...(ctx.stateHome ? { HERDR_TREE_HOME: ctx.stateHome } : {}),
   };
   const model = ctx.models[role];
-  const events = eventsLaunch(name, ctx, { role, project, parent });
-  const prompt = renderRole(ctx.prompts[role], { name, role, project, parent, cli: ctx.cli }) + events.prompt;
+  if (!ctx.stateDir) throw new Error("A session needs the state folder for its MCP server.");
   const { advisor, notes } = role === "worker" ? harness.advisor(ctx.workerAdvisor, model.model) : { notes: [] as string[] };
-  const argv = harness.launch({
-    name, role, model, sid, resume: Boolean(record), prompt, cli: ctx.cli, advisor, extraArgs: events.args,
-    firstPrompt: req.brief || (events.isWatching(cwd) ? undefined : events.first),
+  const launch = harness.launch({
+    name, role, project, parent, cwd, model, sid, resume: Boolean(record), cli: ctx.cli, advisor, brief: req.brief,
+    prompt: renderRole(ctx.prompts[role], { name, role, project, parent, cli: ctx.cli }),
+    events: eventsOf(role), server: serverOf(name, ctx, { role, project, parent }), stateDir: ctx.stateDir,
+    pluginDirs: ctx.pluginDirs ?? [], isWatching: ctx.isWatching,
   });
   const hc = [
     "run", "--bg", "--json", "--no-parent", "--no-notify", "--keep", "--name", name, "--cwd", cwd,
     ...Object.entries(labels).flatMap(([k, v]) => ["--label", `${k}=${v}`]),
-    "--", "env", ...Object.entries({ ...env, ...events.env }).map(([k, v]) => `${k}=${v}`), ...argv,
+    "--", "env", ...Object.entries({ ...env, ...launch.env }).map(([k, v]) => `${k}=${v}`), ...launch.argv,
   ];
-  return { hc, files: events.files, dirs: own ? [cwd] : [], record: { name, role, project, cwd, sid, space, tab }, renames, advisor, notes };
+  return { hc, files: launch.files, dirs: own ? [cwd] : [], record: { name, role, project, cwd, sid, harness: harness.id, space, tab }, renames, advisor, notes };
 }
 
 // A record as the CLI writes it: the plan's record and when it started

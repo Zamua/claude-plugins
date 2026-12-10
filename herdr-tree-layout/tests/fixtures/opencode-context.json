@@ -1,0 +1,5 @@
+[
+  { "type": "user", "text": "Plan the migration." },
+  { "type": "assistant", "content": [{ "type": "text", "text": "Reading the schema first." }, { "type": "tool", "name": "read", "state": { "status": "completed", "input": { "path": "schema.sql" }, "content": [] } }], "finish": "tool-calls" },
+  { "type": "assistant", "content": [{ "type": "tool", "name": "herdr-tree_send_message", "state": { "status": "completed", "input": { "to": "lead", "text": "started" }, "content": [] } }, { "type": "text", "text": "Which database should I target first?" }], "finish": "stop" }
+]

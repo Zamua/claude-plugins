@@ -37,11 +37,19 @@ export interface ServerDeps {
   heartbeatMs?: number;
 }
 
+// A subscription may name its reader. A session that subscribes by its own automation (OpenCode's) has no
+// other way to say whom it is for, and the server's env carries no identity, so the reader is checked
+// against the session the server was started for.
+const READER_SCHEMA = {
+  type: "object",
+  properties: { reader: { type: "string", description: "The session the events are for: its own name. Optional; any other is refused." } },
+};
+
 const ANSWERED_TYPE = {
   name: ANSWERED,
   description: "The person answered an ask in their inbox. Main receives every answer; a coordinator, answers to its own asks.",
   delivery: ["push", "poll"],
-  inputSchema: { type: "object", properties: {} },
+  inputSchema: READER_SCHEMA,
   payloadSchema: {
     type: "object",
     properties: {
@@ -59,7 +67,7 @@ const RECEIVED_TYPE = {
   name: RECEIVED,
   description: "Another tree session sent you a message (its parent or one of its children).",
   delivery: ["push", "poll"],
-  inputSchema: { type: "object", properties: {} },
+  inputSchema: READER_SCHEMA,
   payloadSchema: {
     type: "object",
     properties: {
@@ -176,6 +184,10 @@ export function createServer(deps: ServerDeps): McpServer {
     if (!kinds[name]) throw new ProtocolError(NOT_FOUND, `No event type ${name}.`, { kind: "event" });
     return kinds[name];
   };
+  const forMe = (params: any) => {
+    const reader = params?.arguments?.reader;
+    if (reader !== undefined && reader !== me?.name) throw new ProtocolError(INVALID_PARAMS, `This server is for ${me?.name ?? "no session"}, not ${reader}.`);
+  };
   const read = async (name: string, cursor: string | null) => {
     try {
       return await known(name).read(cursor);
@@ -189,6 +201,7 @@ export function createServer(deps: ServerDeps): McpServer {
     ({ resultType: "complete", events: Object.values(kinds).map((k) => k.type) }) as any);
 
   mcp.server.setRequestHandler("events/poll", { params: subscription }, async (params: any) => {
+    forMe(params);
     const got = await read(params.name, params.cursor ?? null);
     return { resultType: "complete", events: got.events, cursor: got.cursor, truncated: false, hasMore: false, nextPollMs: checkMs } as any;
   });
@@ -197,6 +210,7 @@ export function createServer(deps: ServerDeps): McpServer {
   // the client cancels, with a heartbeat whenever heartbeatMs passes quietly
   mcp.server.setRequestHandler("events/stream", { params: subscription }, async (params: any, ctx: any) => {
     const name: string = params.name;
+    forMe(params);
     known(name);
     const meta = { [SUBSCRIPTION]: ctx.mcpReq.id };
     const signal: AbortSignal = ctx.mcpReq.signal;

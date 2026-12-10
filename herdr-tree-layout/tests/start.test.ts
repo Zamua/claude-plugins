@@ -61,7 +61,7 @@ describe("starting main", () => {
     expect(after(p.hc, "--cwd")).toBe("/w");
     expect(labels(p.hc)).toEqual({
       "tree.role": "root", "tree.name": "main", "tree.project": "main", "tree.parent": "",
-      "claude.sid": "uuid-1", "herdr.space": "sp-main-new", "herdr.tab": "tb-main-new",
+      "agent.sid": "uuid-1", "agent.harness": "claude", "herdr.space": "sp-main-new", "herdr.tab": "tb-main-new",
     });
     const c = claudeArgs(p.hc);
     expect(after(c, "--name")).toBe("main");
@@ -72,7 +72,7 @@ describe("starting main", () => {
       { command: "space.rename", args: { id: "sp-main-new", name: "main" } },
       { command: "tab.rename", args: { id: "tb-main-new", name: "main" } },
     ]);
-    expect(p.record).toEqual({ name: "main", role: "root", project: "main", cwd: "/w", sid: "uuid-1", space: "sp-main-new", tab: "tb-main-new" });
+    expect(p.record).toEqual({ name: "main", role: "root", project: "main", cwd: "/w", sid: "uuid-1", harness: "claude", space: "sp-main-new", tab: "tb-main-new" });
   });
 
   test("only one root runs at a time", () => {
@@ -368,9 +368,9 @@ describe("resuming", () => {
     expect(after(c, "--resume")).toBe("old-sid");
     expect(c).not.toContain("--session-id");
     expect(after(p.hc, "--cwd")).toBe("/w/old");
-    expect(labels(p.hc)["claude.sid"]).toBe("old-sid");
+    expect(labels(p.hc)["agent.sid"]).toBe("old-sid");
     // An old record without a space gets the new place it was put in
-    expect(p.record).toEqual({ ...record, space: "sp-main-new", tab: "tb-main-new" });
+    expect(p.record).toEqual({ ...record, harness: "claude", space: "sp-main-new", tab: "tb-main-new" });
   });
 
   test("resuming needs a record of the session", () => {

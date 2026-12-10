@@ -24,6 +24,8 @@ export function buildTree(terminals) {
       role: t.labels["tree.role"],
       project: t.labels["tree.project"] ?? "",
       parent: t.labels["tree.parent"] ?? "",
+      // Which harness runs it: agent.harness, unset on a session started before harnesses (Claude Code)
+      harness: t.labels["agent.harness"] ?? "claude",
       status: statusOf(t),
       created: t.created_ms ?? 0,
     }));

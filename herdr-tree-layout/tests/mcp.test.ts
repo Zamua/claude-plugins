@@ -125,6 +125,13 @@ describe("answers as events", () => {
     expect(await stream).toBe("ended");
   });
 
+  test("a subscription may name its reader, and only the session's own name is accepted", async () => {
+    const { request } = await connect(rokid);
+    const mine = await request("events/poll", { name: "message.received", arguments: { reader: rokid.name }, cursor: null });
+    expect(mine.events).toEqual([]);
+    await expect(request("events/poll", { name: "message.received", arguments: { reader: "someone-else" }, cursor: null })).rejects.toMatchObject({ code: -32602 });
+  });
+
   test("an unknown event type is NotFound", async () => {
     const { request } = await connect(rokid);
     await expect(request("events/poll", { name: "nope", arguments: {}, cursor: null })).rejects.toMatchObject({ code: -32023 });
