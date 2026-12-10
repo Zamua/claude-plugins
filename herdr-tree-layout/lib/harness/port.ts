@@ -21,6 +21,9 @@ export interface Turn {
 export interface LaunchSpec {
   name: string;
   role: Role;
+  project: string;
+  parent: string;
+  cwd: string;
   model: Model;
   // The session id, chosen up front, and whether the launch resumes it
   sid: string;
@@ -31,10 +34,25 @@ export interface LaunchSpec {
   cli: string;
   // The advisor the session consults, already checked against its model (see `advisor`)
   advisor?: string;
-  // Launch arguments the delivery adapter adds (an MCP config, plugin folders)
-  extraArgs: string[];
-  // The first prompt: the brief, or what a session with nothing to do yet starts on
-  firstPrompt?: string;
+  // The brief: the session's first prompt
+  brief?: string;
+  // What reaches the session as events (lib/events.ts, lib/messages.ts), the server that offers them
+  // (the session's own herdr-tree MCP server) and where its files go
+  events: string[];
+  server: { command: string; args: string[] };
+  stateDir: string;
+  // Plugin folders to load (config `pluginDirs`), and whether the session's events client already
+  // watches these events (lib/watches.ts)
+  pluginDirs: string[];
+  isWatching?: (state: string, cwd: string, events: string[]) => boolean;
+}
+
+// What a launch comes to: the program and its arguments, the environment it needs, and the files to
+// write first
+export interface Launch {
+  argv: string[];
+  env: { [key: string]: string };
+  files: { path: string; content: string }[];
 }
 
 export interface Advice {
@@ -45,10 +63,10 @@ export interface Advice {
 
 export interface Harness {
   id: string;
-  // The Herdr label that holds the session id
-  sidLabel: string;
-  // The executable argv that starts (or resumes) the session
-  launch(spec: LaunchSpec): string[];
+  // A new session's id, in the form this harness accepts
+  newSessionId(uuid: () => string): string;
+  // What starts (or resumes) the session
+  launch(spec: LaunchSpec): Launch;
   // The advisor a worker consults and the notes about it, from the config value and the worker's model
   advisor(configured: string | null | false | undefined, model: string): Advice;
   // Where this harness keeps a session's transcripts
