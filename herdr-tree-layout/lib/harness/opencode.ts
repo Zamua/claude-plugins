@@ -38,17 +38,19 @@ export const modelOf = (s: string | undefined) => {
 const names = (events: string[]) => events.map((e) => `herdr-tree's ${e} event`).join(" and ");
 
 // Native MCP Events: a session subscribes by creating an automation that steers each event into it.
-// Automations persist in OpenCode's database, so a resumed session lists them first and creates only
-// what is missing. The reader is named in the trigger's arguments: the server's env never carries it.
+// The automation tools are Code Mode tools, so a session calls them inside `execute`:
+// tools.automation.list() and tools.automation.create({name, trigger, action}). Automations persist in
+// OpenCode's database, so a resumed session lists them first and creates only what is missing. The
+// reader is named in the trigger's arguments: the server's env never carries it.
 const HINT = (spec: LaunchSpec) =>
   `\n\nWhat reaches you arrives as MCP events from the herdr-tree server: ${spec.events.includes(ANSWERED) ? "the person's answers to your inbox asks (ask.answered), and " : ""}messages from your parent and children (message.received). ` +
-  `To receive them, create one automation per event with the automation tools: trigger {"type":"event","server":"herdr-tree","event":"<event>","args":{"reader":"${spec.name}"}}, ` +
-  `action {"type":"prompt","prompt":"A herdr-tree event arrived: read it and act on it.","to":{"session":"${spec.sid}"}}. ` +
-  `Do it at the start of the session, before anything else, for ${names(spec.events)}, but list your automations first and create only the ones that are missing. ` +
-  `If you hold no such automation you do NOT receive ${spec.events.includes(ANSWERED) ? "answers or messages" : "messages"}.`;
+  `To receive them you need one automation per event. At the start of the session, before anything else, run this in \`execute\`: call tools.automation.list(), then for each of ${names(spec.events)} that has no automation, ` +
+  `tools.automation.create({name: "herdr-tree <event>", trigger: {type: "event", server: "herdr-tree", event: "<event>", args: {reader: "${spec.name}"}}, ` +
+  `action: {type: "prompt", prompt: "A herdr-tree event arrived: read it and act on it.", to: {session: "${spec.sid}"}}}). ` +
+  `Create only the missing ones, once. If you hold no such automation you do NOT receive ${spec.events.includes(ANSWERED) ? "answers or messages" : "messages"}.`;
 
 const WATCH_NOW = (spec: LaunchSpec) =>
-  `List your automations. For each of ${names(spec.events)} without one, create it as your instructions say. Then wait: do nothing more until an event arrives.`;
+  `List your automations. For each of ${names(spec.events)} without one, create it as your instructions say, in \`execute\`. Then wait: do nothing more until an event arrives.`;
 
 function launch(spec: LaunchSpec): Launch {
   const { name, model, sid, stateDir } = spec;
@@ -60,7 +62,7 @@ function launch(spec: LaunchSpec): Launch {
     default_agent: AGENT,
     agents: { [AGENT]: { mode: "primary", system: spec.prompt + HINT(spec) } },
     mcp: { servers: { "herdr-tree": { type: "local", command: [spec.server.command, ...spec.server.args], codemode: false } } },
-    plugins: [PLUGIN_DIR],
+    plugin: [PLUGIN_DIR],
   };
   return {
     argv: ["opencode", "--standalone", ...(model.permissionMode === "bypassPermissions" ? ["--auto"] : []), "--session", sid],

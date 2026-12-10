@@ -101,6 +101,33 @@ at `send_message`; names outside the tree (subagents, sessions you started by ha
 { "pluginDirs": ["/path/to/AgentPolyfill/polyfills/events/claude-code/mod"] }
 ```
 
+## Harnesses
+
+A session runs on Claude Code (the default) or OpenCode, chosen per role, so a tree can mix them:
+
+```json
+{ "harness": { "worker": "opencode" }, "opencodeModels": { "worker": { "model": "provider/model" } } }
+```
+
+A session keeps the harness it started on when it resumes (its record and its `agent.harness` label
+say which; sessions from before harnesses are Claude Code). `models` and the defaults above are
+Claude model ids, so a role on OpenCode takes its model from `opencodeModels` as `provider/model`,
+and without one OpenCode's own default.
+
+OpenCode (2.5.1 or newer, signed in to a provider) is started as `opencode --standalone --session
+<id>` with a config file of its own per session (`<state>/opencode/<name>/opencode.jsonc`): the role
+prompt as an agent, the session's herdr-tree MCP server with Code Mode off, and the plugin in
+`opencode-plugin/herdr-tree`. The plugin switches the session to that agent and model, submits the
+first prompt and hands each ended turn to `herdr-tree stop-guard`. `bypassPermissions` becomes
+`--auto`. Instruction files are read as OpenCode reads them. Differences from Claude Code:
+
+- Events arrive through OpenCode's own MCP Events: the session is told to create one automation per
+  event (in `execute`, `tools.automation.create`) and each event is steered into it as an "External
+  MCP event" prompt, within tens of milliseconds.
+- There is no advisor; a worker on OpenCode starts without one and says so.
+- No PreToolUse hook: the tree rule is enforced by `send_message` itself, and OpenCode has no
+  built-in SendMessage to deny.
+
 A coordinator started without `--cwd` works in its own folder, `<projectsRoot>/<name>`, created if
 missing. `projectsRoot` defaults to `~/projects`; an explicit `--cwd` wins. The project folder is a
 container, and the role prompts tell sessions to keep it that way:

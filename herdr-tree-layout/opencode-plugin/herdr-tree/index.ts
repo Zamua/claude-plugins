@@ -18,18 +18,24 @@ export default Plugin.define({
     const done = firstFile ? `${firstFile}.sent` : "";
     const ac = new AbortController();
 
-    // Once per session: a resumed session has had its agent, model and first prompt
+    // Once per session, and only when it all worked: a resumed session has had its agent, model and
+    // first prompt (the marker names the session, so a fresh one of the same name still begins). Several events name the session, so a begin in flight is not started twice.
+    let running = false;
     const begin = async (id: string) => {
-      if (sid && id !== sid) return;
-      if (done && existsSync(done)) return;
-      if (done) writeFileSync(done, id);
-      const model = modelOf(env.TREE_MODEL);
-      await ctx.session.switchAgent({ sessionID: id, agent: env.TREE_AGENT ?? "tree" });
-      if (model) await ctx.session.switchModel({ sessionID: id, model });
-      if (firstFile && existsSync(firstFile)) await ctx.session.prompt({ sessionID: id, text: readFileSync(firstFile, "utf8").trim(), delivery: "steer" });
+      if (running || (sid && id !== sid) || (done && existsSync(done) && readFileSync(done, "utf8") === id)) return;
+      running = true;
+      try {
+        const model = modelOf(env.TREE_MODEL);
+        await ctx.session.switchAgent({ sessionID: id, agent: env.TREE_AGENT ?? "tree" });
+        if (model) await ctx.session.switchModel({ sessionID: id, model });
+        if (firstFile && existsSync(firstFile)) await ctx.session.prompt({ sessionID: id, text: readFileSync(firstFile, "utf8").trim(), delivery: "steer" });
+        if (done) writeFileSync(done, id);
+      } finally {
+        running = false;
+      }
     };
     void (async () => {
-      for await (const ev of ctx.event.subscribe({ signal: ac.signal, types: ["session.created"] })) {
+      for await (const ev of ctx.event.subscribe({ signal: ac.signal, types: ["session.created", "session.viewed", "session.status"] })) {
         const id = (ev as any).data?.sessionID ?? (ev as any).data?.info?.id;
         if (id) await begin(id).catch(() => {});
       }

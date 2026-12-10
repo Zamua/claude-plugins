@@ -42,14 +42,14 @@ describe("OpenCode launch", () => {
     expect(c.default_agent).toBe("tree");
     expect(c.model).toBe("mock/mock-1");
     expect(c.agents.tree.system).toContain("worker w1 via /bin/herdr-tree");
-    expect(c.agents.tree.system).toContain('"reader":"w1"');
-    expect(c.agents.tree.system).toContain('"session":"ses_aaaabbbb"');
-    expect(c.agents.tree.system).toContain("list your automations first");
+    expect(c.agents.tree.system).toContain('args: {reader: "w1"}');
+    expect(c.agents.tree.system).toContain('to: {session: "ses_aaaabbbb"}');
+    expect(c.agents.tree.system).toContain("tools.automation.list()");
     expect(c.agents.tree.system).not.toContain("ask.answered");
     const server = c.mcp.servers["herdr-tree"];
     expect(server).toMatchObject({ type: "local", codemode: false });
     expect(server.command.slice(0, 4)).toEqual(["/bin/herdr-tree", "mcp", "--name", "w1"]);
-    expect(c.plugins[0]).toEndWith("opencode-plugin/herdr-tree");
+    expect(c.plugin[0]).toEndWith("opencode-plugin/herdr-tree");
   });
 
   test("the first prompt is the brief, or the instruction to subscribe", () => {
