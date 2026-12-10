@@ -2,7 +2,8 @@
 // Pure: the CLI gathers the live tree, config and records, then runs what this returns.
 
 import { ANSWERED } from "./events";
-import { claude, DEFAULT_WORKER_ADVISOR } from "./harness/claude";
+import { DEFAULT_WORKER_ADVISOR } from "./harness/claude";
+import { DEFAULT_HARNESS, HARNESSES, harnessById } from "./harness/registry";
 import type { Harness, Model } from "./harness/port";
 import { RECEIVED } from "./messages";
 import { newest, type Role, type Session } from "./tree";
@@ -22,6 +23,8 @@ export interface Record {
   project: string;
   cwd: string;
   sid: string;
+  // The harness that runs it (a record from before harnesses has none: Claude Code)
+  harness?: string;
   // The Herdr space and tab it was put in, reused on resume while they still exist
   space?: string;
   tab?: string;
@@ -39,8 +42,11 @@ export interface StartRequest {
 }
 
 export interface StartContext {
-  // The harness that runs the session: Claude Code unless given
-  harness?: Harness;
+  // The harness a new session of each role runs on (config `harness`): Claude Code unless given. A
+  // resumed session keeps its record's.
+  roleHarness?: { [role in Role]?: string };
+  // The harness by id, for tests that stand one in
+  harnesses?: { [id: string]: Harness };
   caller: Caller | null;
   live: Session[];
   liveNames: string[];
@@ -165,7 +171,8 @@ export function plan(req: StartRequest, ctx: StartContext): Plan {
   if (!project) throw new Error("Give the worker's project: --project <name>.");
   if (!NAME.test(project)) throw new Error(`${project}: project names take lowercase letters, digits and dashes.`);
   const parent = parentOf(role, project, ctx);
-  const harness = ctx.harness ?? claude;
+  const harnessId = record ? record.harness ?? DEFAULT_HARNESS : ctx.roleHarness?.[role] ?? DEFAULT_HARNESS;
+  const harness = (ctx.harnesses ?? HARNESSES)[harnessId] ?? harnessById(harnessId);
   // A new project without --cwd gets <projectsRoot>/<project>, created if missing
   const own = !record && !req.cwd && role === "project";
   const root = (ctx.projectsRoot ?? DEFAULT_PROJECTS_ROOT).replace(/^~(?=\/|$)/, ctx.home).replace(/\/+$/, "");
@@ -185,7 +192,7 @@ export function plan(req: StartRequest, ctx: StartContext): Plan {
 
   const labels = {
     "tree.role": role, "tree.name": name, "tree.project": project, "tree.parent": parent,
-    "claude.sid": sid, "herdr.space": space, "herdr.tab": tab,
+    "agent.sid": sid, "agent.harness": harness.id, "herdr.space": space, "herdr.tab": tab,
   };
   const env = {
     TREE_NAME: name, TREE_ROLE: role, TREE_PROJECT: project, TREE_PARENT: parent,
@@ -205,7 +212,7 @@ export function plan(req: StartRequest, ctx: StartContext): Plan {
     ...Object.entries(labels).flatMap(([k, v]) => ["--label", `${k}=${v}`]),
     "--", "env", ...Object.entries({ ...env, ...launch.env }).map(([k, v]) => `${k}=${v}`), ...launch.argv,
   ];
-  return { hc, files: launch.files, dirs: own ? [cwd] : [], record: { name, role, project, cwd, sid, space, tab }, renames, advisor, notes };
+  return { hc, files: launch.files, dirs: own ? [cwd] : [], record: { name, role, project, cwd, sid, harness: harness.id, space, tab }, renames, advisor, notes };
 }
 
 // A record as the CLI writes it: the plan's record and when it started

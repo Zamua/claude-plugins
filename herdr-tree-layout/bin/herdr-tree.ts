@@ -11,7 +11,7 @@ import { stopGuard } from "../lib/stop";
 import { app, asksDir, hc, live, paths, recordsDir, run } from "../lib/host";
 import { isWatching } from "../lib/watches";
 import { plan, recordFile, resolveStart, type Caller, type Model, type Record } from "../lib/start";
-import { claude as harness } from "../lib/harness/claude";
+import { DEFAULT_HARNESS, harnessById } from "../lib/harness/registry";
 import { ROLES, treeText, type Role, type Session } from "../lib/tree";
 
 const USAGE = `herdr-tree: the agent tree in Herdr
@@ -55,9 +55,24 @@ async function readJson(path: string): Promise<any> {
   }
 }
 
-async function models() {
-  const config = (await readJson(paths.config))?.models ?? {};
-  return Object.fromEntries(ROLES.map((r) => [r, { ...DEFAULT_MODELS[r], ...config[r] }])) as { [r in Role]: Model };
+// The harness each role's new sessions run on (config `harness`, e.g. {"worker": "opencode"})
+async function roleHarness(): Promise<{ [r in Role]?: string }> {
+  const config = (await readJson(paths.config))?.harness ?? {};
+  return Object.fromEntries(ROLES.map((r) => [r, config[r] ?? DEFAULT_HARNESS]));
+}
+
+// Each role's model. The defaults and `models` are Claude model ids, so a role on another harness takes
+// its model from `<harness>Models` (config `opencodeModels`, ids as provider/model) and, without one, the
+// harness's own default.
+async function models(harnessOf: { [r in Role]?: string }) {
+  const config = await readJson(paths.config);
+  return Object.fromEntries(
+    ROLES.map((r) => {
+      const id = harnessOf[r] ?? DEFAULT_HARNESS;
+      if (id === DEFAULT_HARNESS) return [r, { ...DEFAULT_MODELS[r], ...config?.models?.[r] }];
+      return [r, { model: "", effort: "", permissionMode: DEFAULT_MODELS[r].permissionMode, ...config?.[`${id}Models`]?.[r] }];
+    }),
+  ) as { [r in Role]: Model };
 }
 
 // Plugin folders sessions load (config `pluginDirs`): the events client
@@ -96,16 +111,18 @@ async function start(positionals: string[], values: any, resumeCmd: boolean) {
   const [role, nameArg] = resumeCmd ? [undefined, positionals[0]] : positionals;
   if (!resumeCmd && !ROLES.includes(role as Role)) throw new Error("start takes a role: root, project or worker.");
   const known = await records();
+  const configured = await roleHarness();
   const has = new Set<string>();
   // Only the records start could resume: the one named, and the roots for a root
   const candidates = Object.values(known).filter((r) => r?.sid && (r.name === nameArg || (role === "root" && r.role === "root")));
-  for (const r of candidates) if ((await harness.findTranscripts(r.sid)).length) has.add(r.sid);
+  for (const r of candidates) if ((await harnessById(r.harness).findTranscripts(r.sid)).length) has.add(r.sid);
   const { name, resume } = resumeCmd ? { name: nameArg ?? "", resume: true }
     : resolveStart({ role: role as Role, name: nameArg, fresh: values.new }, known, (sid) => has.has(sid));
   if (!name) throw new Error(resumeCmd ? "Give the session's name." : `Give the ${role}'s name.`);
   // Put the newest transcript where Claude Code looks for it: under the recorded cwd's folder
   const record = resume ? known[name] : undefined;
   if (record) {
+    const harness = harnessById(record.harness);
     const { found, copies } = await harness.placeTranscript(record.sid, record.cwd, new Date().toISOString().replace(/[:.]/g, "-"));
     if (!found.length) throw new Error(`No transcript of ${name} (${record.sid}) in ${harness.transcripts}: start it afresh with --new.`);
     const kept = copies.filter((c) => c.to.endsWith(".bak")).length;
@@ -116,7 +133,7 @@ async function start(positionals: string[], values: any, resumeCmd: boolean) {
   const p = plan(
     { role: role as Role, name, project: values.project, cwd: values.cwd ?? (role === "root" ? paths.home : role === "project" ? undefined : process.cwd()), brief: values.brief, resume },
     {
-      caller: caller(), live: tree.sessions, liveNames: tree.names, liveSpaces: tree.spaces, liveTabs: tree.tabs, models: await models(), prompts, records: known,
+      caller: caller(), live: tree.sessions, liveNames: tree.names, liveSpaces: tree.spaces, liveTabs: tree.tabs, models: await models({ ...configured, ...(record ? { [record.role]: record.harness } : {}) }), roleHarness: configured, prompts, records: known,
       cli: paths.cli, home: paths.home, stateHome: process.env.HERDR_TREE_HOME, stateDir: paths.state, isWatching, ...(await startConfig()), ...(await pluginConfig()),
       newId: (kind) => `${kind}${hex()}`, uuid: () => crypto.randomUUID(),
     },
@@ -135,10 +152,10 @@ async function start(positionals: string[], values: any, resumeCmd: boolean) {
   // The person started main: show it. Sessions started by agents open quietly.
   if (p.record.role === "root") await app("pane.focus", { terminal: started.address });
   for (const n of p.notes) console.error(n);
-  const m = (await models())[p.record.role];
+  const m = (await models({ [p.record.role]: p.record.harness }))[p.record.role];
   const parent = p.hc.find((a) => a.startsWith("tree.parent="))?.slice(12);
   console.log(`Started ${p.record.name} (${started.address}) as ${p.record.role === "project" ? "coordinator" : p.record.role} of ${p.record.project}` +
-    `${parent ? ` under ${parent}` : ""}, on ${m.model} ${m.effort}${p.advisor ? ` with the ${p.advisor} advisor` : ""}.${resume ? " Resumed its conversation." : ""}`);
+    `${parent ? ` under ${parent}` : ""}, on ${m.model ? `${m.model} ${m.effort}`.trim() : `the ${p.record.harness} default model`}${p.advisor ? ` with the ${p.advisor} advisor` : ""}.${resume ? " Resumed its conversation." : ""}`);
 }
 
 async function main() {
@@ -211,7 +228,7 @@ async function main() {
       const role = process.env.TREE_ROLE as Role;
       const name = process.env.TREE_NAME;
       if (role !== "project" || !name) return;
-      await stopGuard(asksDir(), input, await harness.endOfTurn(input), { name, role, project: process.env.TREE_PROJECT ?? "" });
+      await stopGuard(asksDir(), input, await harnessById(process.env.TREE_HARNESS).endOfTurn(input), { name, role, project: process.env.TREE_PROJECT ?? "" });
       return;
     }
     case "mcp": {

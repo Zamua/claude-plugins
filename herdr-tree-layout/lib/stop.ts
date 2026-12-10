@@ -12,8 +12,10 @@ export type { Turn };
 const ASK_COMMAND = /herdr-tree['"]?\s+ask(\s|$)/;
 
 export function raisedAsk(tools: Turn["tools"]): boolean {
-  return tools.some((t) => t.name === "ask" || /^mcp__.+__ask$/.test(t.name) ||
-    (t.name === "Bash" && ASK_COMMAND.test(String(t.input?.command ?? ""))));
+  // Claude Code names the server's tool mcp__herdr-tree__ask and its shell tool Bash; OpenCode names
+  // them herdr-tree_ask and shell
+  return tools.some((t) => t.name === "ask" || /^mcp__.+__ask$/.test(t.name) || t.name === "herdr-tree_ask" ||
+    ((t.name === "Bash" || t.name === "shell") && ASK_COMMAND.test(String(t.input?.command ?? ""))));
 }
 
 // Who a question is put to: the reader ("you"), or the writer asking leave ("should I", "want me to")
