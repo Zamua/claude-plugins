@@ -12,7 +12,7 @@ import { stopGuard } from "../lib/stop";
 import { app, asksDir, hc, live, paths, recordsDir, run } from "../lib/host";
 import { isWatching } from "../lib/watches";
 import { plan, recordFile, resolveStart, type Caller, type Model, type Record } from "../lib/start";
-import { findTranscripts, placeTranscript } from "../lib/transcripts";
+import { claude as harness } from "../lib/harness/claude";
 import { ROLES, type Role, type Session } from "../lib/tree";
 
 const USAGE = `herdr-tree: the agent tree in Herdr
@@ -102,15 +102,15 @@ async function start(positionals: string[], values: any, resumeCmd: boolean) {
   const has = new Set<string>();
   // Only the records start could resume: the one named, and the roots for a root
   const candidates = Object.values(known).filter((r) => r?.sid && (r.name === nameArg || (role === "root" && r.role === "root")));
-  for (const r of candidates) if ((await findTranscripts(paths.transcripts, r.sid)).length) has.add(r.sid);
+  for (const r of candidates) if ((await harness.findTranscripts(r.sid)).length) has.add(r.sid);
   const { name, resume } = resumeCmd ? { name: nameArg ?? "", resume: true }
     : resolveStart({ role: role as Role, name: nameArg, fresh: values.new }, known, (sid) => has.has(sid));
   if (!name) throw new Error(resumeCmd ? "Give the session's name." : `Give the ${role}'s name.`);
   // Put the newest transcript where Claude Code looks for it: under the recorded cwd's folder
   const record = resume ? known[name] : undefined;
   if (record) {
-    const { found, copies } = await placeTranscript(paths.transcripts, record.sid, record.cwd, new Date().toISOString().replace(/[:.]/g, "-"));
-    if (!found.length) throw new Error(`No transcript of ${name} (${record.sid}) in ${paths.transcripts}: start it afresh with --new.`);
+    const { found, copies } = await harness.placeTranscript(record.sid, record.cwd, new Date().toISOString().replace(/[:.]/g, "-"));
+    if (!found.length) throw new Error(`No transcript of ${name} (${record.sid}) in ${harness.transcripts}: start it afresh with --new.`);
     const kept = copies.filter((c) => c.to.endsWith(".bak")).length;
     if (copies.length) console.error(`Copied ${name}'s newest transcript under ${record.cwd}${kept ? ", keeping a .bak of what it replaced" : ""}.`);
   }
@@ -142,22 +142,6 @@ async function start(positionals: string[], values: any, resumeCmd: boolean) {
   const parent = p.hc.find((a) => a.startsWith("tree.parent="))?.slice(12);
   console.log(`Started ${p.record.name} (${started.address}) as ${p.record.role === "project" ? "coordinator" : p.record.role} of ${p.record.project}` +
     `${parent ? ` under ${parent}` : ""}, on ${m.model} ${m.effort}${p.advisor ? ` with the ${p.advisor} advisor` : ""}.${resume ? " Resumed its conversation." : ""}`);
-}
-
-// The transcript's last 2MB as entries: enough for the current turn
-async function transcriptTail(path: string | undefined, bytes = 2_000_000): Promise<any[]> {
-  if (!path) return [];
-  const file = Bun.file(path);
-  const size = file.size;
-  let text = await file.slice(Math.max(0, size - bytes), size).text();
-  if (size > bytes) text = text.slice(text.indexOf("\n") + 1);
-  return text.split("\n").flatMap((line) => {
-    try {
-      return line.trim() ? [JSON.parse(line)] : [];
-    } catch {
-      return [];
-    }
-  });
 }
 
 function lsText(sessions: Session[]): string {
@@ -248,7 +232,7 @@ async function main() {
       const role = process.env.TREE_ROLE as Role;
       const name = process.env.TREE_NAME;
       if (role !== "project" || !name) return;
-      await stopGuard(asksDir(), input, await transcriptTail(input?.transcript_path), { name, role, project: process.env.TREE_PROJECT ?? "" });
+      await stopGuard(asksDir(), input, await harness.endOfTurn(input), { name, role, project: process.env.TREE_PROJECT ?? "" });
       return;
     }
     case "mcp": {

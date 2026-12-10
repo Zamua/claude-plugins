@@ -4,49 +4,10 @@
 // chat); workers are not guarded (their questions go to their coordinator by SendMessage).
 
 import { createAsk, listAsks, type Ask, type From, type NewAsk } from "./asks";
+import type { Turn } from "./harness/port";
 
-export interface Turn {
-  text: string;
-  tools: { name: string; input: any }[];
-}
+export type { Turn };
 
-const content = (e: any) => e?.message?.content;
-const blocks = (e: any): any[] => (Array.isArray(content(e)) ? content(e) : []);
-
-// A message someone sent: typed by the person, delivered by an agent or by `hc send`. Tool results,
-// meta entries (a Stop hook's feedback, say) are not.
-function isReal(e: any): boolean {
-  if (e?.type !== "user" || e.isMeta) return false;
-  const c = content(e);
-  if (typeof c === "string") return true;
-  return Array.isArray(c) && c.some((b) => b?.type === "text") && !c.some((b) => b?.type === "tool_result");
-}
-
-// The current turn from the transcript entries: back to the last message a person or agent sent
-export function turnOf(entries: any[]): Turn {
-  let from = 0;
-  for (let i = entries.length - 1; i >= 0; i--) {
-    if (isReal(entries[i])) {
-      from = i + 1;
-      break;
-    }
-  }
-  const turn = entries.slice(from);
-  const tools: Turn["tools"] = [];
-  let texts: string[] = [];
-  for (const e of turn) {
-    // The final text is the last reply: a tool call or anything the session was sent starts a new one
-    if (e?.type === "user") texts = [];
-    if (e?.type !== "assistant") continue;
-    for (const b of blocks(e)) {
-      if (b?.type === "tool_use") {
-        tools.push({ name: String(b.name ?? ""), input: b.input ?? {} });
-        texts = [];
-      } else if (b?.type === "text" && typeof b.text === "string") texts.push(b.text);
-    }
-  }
-  return { text: texts.join("\n\n"), tools };
-}
 
 const ASK_COMMAND = /herdr-tree['"]?\s+ask(\s|$)/;
 
@@ -98,9 +59,8 @@ function excerpt(text: string): string {
 }
 
 // The ask to raise for this stop, or null: only a coordinator's, only when the turn raised none
-export function decideStop(input: any, entries: any[], me: { role?: string }): NewAsk | null {
+export function decideStop(input: any, turn: Turn, me: { role?: string }): NewAsk | null {
   if (me.role !== "project") return null;
-  const turn = turnOf(entries);
   const text = typeof input?.last_assistant_message === "string" ? input.last_assistant_message : turn.text;
   const title = questionFor(text);
   if (!title || raisedAsk(turn.tools)) return null;
@@ -110,8 +70,8 @@ export function decideStop(input: any, entries: any[], me: { role?: string }): N
 const same = (a: string) => a.toLowerCase().replace(/[^a-z0-9]+/g, "");
 
 // Decide, skip a question this session already raised, and raise it: the ask, or null
-export async function stopGuard(dir: string, input: any, entries: any[], me: From): Promise<Ask | null> {
-  const ask = decideStop(input, entries, me);
+export async function stopGuard(dir: string, input: any, turn: Turn, me: From): Promise<Ask | null> {
+  const ask = decideStop(input, turn, me);
   if (!ask) return null;
   const raised = await listAsks(dir, { all: true });
   if (raised.some((a) => a.from === me.name && same(a.title) === same(ask.title))) return null;

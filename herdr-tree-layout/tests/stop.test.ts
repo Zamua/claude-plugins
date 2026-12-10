@@ -4,7 +4,13 @@ import { tmpdir } from "os";
 import { join } from "path";
 import { answerAsk, createAsk, listAsks } from "../lib/asks";
 import { feed } from "../lib/events";
-import { decideStop, questionFor, raisedAsk, stopGuard, turnOf } from "../lib/stop";
+import { turnOf } from "../lib/harness/claude";
+import * as stopLib from "../lib/stop";
+import { questionFor, raisedAsk } from "../lib/stop";
+
+// The guards take a Turn; these tests write transcript entries
+const decideStop = (input: any, entries: any[], me: any) => stopLib.decideStop(input, turnOf(entries), me);
+const stopGuard = (dir: string, input: any, entries: any[], me: any) => stopLib.stopGuard(dir, input, turnOf(entries), me);
 import { FALSE_POSITIVES } from "./fixtures/stop-replies";
 
 const user = (content: any, o: any = {}) => ({ type: "user", message: { role: "user", content }, ...o });

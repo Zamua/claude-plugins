@@ -1,13 +1,12 @@
 // Plans one `hc run` that starts a Claude session in the tree: its role, parent, model, space and tab.
 // Pure: the CLI gathers the live tree, config and records, then runs what this returns.
 
+import { claude, DEFAULT_WORKER_ADVISOR } from "./harness/claude";
+import type { Harness, Model } from "./harness/port";
 import { newest, type Role, type Session } from "./tree";
 
-export interface Model {
-  model: string;
-  effort: string;
-  permissionMode: string;
-}
+export type { Model };
+export { DEFAULT_WORKER_ADVISOR };
 
 export interface Caller {
   name: string;
@@ -38,6 +37,8 @@ export interface StartRequest {
 }
 
 export interface StartContext {
+  // The harness that runs the session: Claude Code unless given
+  harness?: Harness;
   caller: Caller | null;
   live: Session[];
   liveNames: string[];
@@ -81,33 +82,11 @@ export interface Plan {
 
 export const DEFAULT_PROJECTS_ROOT = "~/projects";
 
-export const DEFAULT_WORKER_ADVISOR = "opus";
-
-// Claude Code's advisor tool (what `/advisor opus` turns on) as the advisorModel setting, which
-// Claude Code reads at launch from the merged settings, --settings included (2.1.337: `Vn=s??yes()`,
-// where yes() reads `advisorModel` from vt()). `/advisor` itself would write it to the user's own
-// settings, for every session. The advisor must be at least as capable as the main model, or Claude
-// Code leaves it off; the families it ranks are checked here too, so the launch can say so.
-const FAMILIES = ["haiku", "sonnet", "opus", "fable"];
-const rank = (model: string) => FAMILIES.findIndex((f) => model.toLowerCase().includes(f));
-
-function workerAdvisor(ctx: StartContext, model: string): { advisor?: string; notes: string[] } {
-  const advisor = ctx.workerAdvisor === undefined ? DEFAULT_WORKER_ADVISOR : ctx.workerAdvisor;
-  if (!advisor || advisor === "off") return { notes: [] };
-  const [a, m] = [rank(advisor), rank(model)];
-  if (a >= 0 && m >= 0 && a < m) {
-    return { notes: [`Advisor ${advisor} is less capable than the worker's model ${model}, so it is off: set workerAdvisor to one at least as capable.`] };
-  }
-  return { advisor, notes: [] };
-}
-
 export const NAME = /^[a-z0-9][a-z0-9-]{0,31}$/;
 
 export function renderRole(template: string, vars: { [key: string]: string }): string {
   return template.replace(/\{\{(\w+)\}\}/g, (all, key) => (key in vars ? vars[key] : all));
 }
-
-const quote = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`;
 
 // Who may start what, so a session's parent is always the one that started it: the person starts
 // main; main starts coordinators; a coordinator starts workers in its own project; workers start none.
@@ -179,7 +158,7 @@ function eventsLaunch(name: string, ctx: StartContext, who: { role: Role; projec
   return {
     isWatching: (cwd: string) => ctx.isWatching?.(state, cwd) ?? false,
     files: [{ path: config, content: `${JSON.stringify({ mcpServers: { "herdr-tree": server } }, null, 2)}\n` }],
-    claude: ["--mcp-config", config, ...(ctx.pluginDirs ?? []).flatMap((d) => ["--plugin-dir", d])],
+    args: ["--mcp-config", config, ...(ctx.pluginDirs ?? []).flatMap((d) => ["--plugin-dir", d])],
     env: {
       MCP_EVENTS_CONFIG: config, MCP_EVENTS_SERVERS: "herdr-tree",
       MCP_EVENTS_STATE: state,
@@ -243,9 +222,10 @@ export function plan(req: StartRequest, ctx: StartContext): Plan {
     { command: "tab.rename", args: { id: tab, name } },
   ];
 
+  const harness = ctx.harness ?? claude;
   const labels = {
     "tree.role": role, "tree.name": name, "tree.project": project, "tree.parent": parent,
-    "claude.sid": sid, "herdr.space": space, "herdr.tab": tab,
+    [harness.sidLabel]: sid, "herdr.space": space, "herdr.tab": tab,
   };
   const env = {
     TREE_NAME: name, TREE_ROLE: role, TREE_PROJECT: project, TREE_PARENT: parent,
@@ -254,27 +234,15 @@ export function plan(req: StartRequest, ctx: StartContext): Plan {
   const model = ctx.models[role];
   const events = ctx.delivery === "mcp-events" && role !== "worker" ? eventsLaunch(name, ctx, { role, project, parent }) : null;
   const prompt = renderRole(ctx.prompts[role], { name, role, project, parent, cli: ctx.cli }) + (events?.prompt ?? "");
-  const { advisor, notes } = role === "worker" ? workerAdvisor(ctx, model.model) : { notes: [] as string[] };
-  const settings = {
-    ...(advisor ? { advisorModel: advisor } : {}),
-    hooks: {
-      PreToolUse: [{ matcher: "SendMessage", hooks: [{ type: "command", command: `${quote(ctx.cli)} guard` }] }],
-      // Coordinators only: Main's chat is read directly, and workers ask their coordinator
-      ...(role === "project" ? { Stop: [{ hooks: [{ type: "command", command: `${quote(ctx.cli)} stop-guard` }] }] } : {}),
-    },
-  };
-  const claude = [
-    "claude", "--name", name, "--model", model.model, "--effort", model.effort, "--permission-mode", model.permissionMode,
-    ...(record ? ["--resume", sid] : ["--session-id", sid]),
-    "--append-system-prompt", prompt,
-    "--settings", JSON.stringify(settings),
-    ...(events?.claude ?? []),
-    ...(req.brief ? [req.brief] : events && !events.isWatching(cwd) ? [events.first] : []),
-  ];
+  const { advisor, notes } = role === "worker" ? harness.advisor(ctx.workerAdvisor, model.model) : { notes: [] as string[] };
+  const argv = harness.launch({
+    name, role, model, sid, resume: Boolean(record), prompt, cli: ctx.cli, advisor, extraArgs: events?.args ?? [],
+    firstPrompt: req.brief || (events && !events.isWatching(cwd) ? events.first : undefined),
+  });
   const hc = [
     "run", "--bg", "--json", "--no-parent", "--no-notify", "--keep", "--name", name, "--cwd", cwd,
     ...Object.entries(labels).flatMap(([k, v]) => ["--label", `${k}=${v}`]),
-    "--", "env", ...Object.entries({ ...env, ...events?.env }).map(([k, v]) => `${k}=${v}`), ...claude,
+    "--", "env", ...Object.entries({ ...env, ...events?.env }).map(([k, v]) => `${k}=${v}`), ...argv,
   ];
   return { hc, files: events?.files ?? [], dirs: own ? [cwd] : [], record: { name, role, project, cwd, sid, space, tab }, renames, advisor, notes };
 }
