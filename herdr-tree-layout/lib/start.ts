@@ -64,6 +64,8 @@ export interface StartContext {
   // Whether the session's events polyfill already watches these events (lib/watches.ts), by its
   // MCP_EVENTS_STATE folder and working folder
   isWatching?: (state: string, cwd: string, events: string[]) => boolean;
+  // Whether a resumed session's history is only in a harness's shared store (see LaunchSpec.shared)
+  isShared?: (sid: string) => boolean;
   pluginDirs?: string[];
   // Where new projects get their folder when started without --cwd (config `projectsRoot`)
   projectsRoot?: string;
@@ -77,6 +79,7 @@ export interface StartContext {
 export interface Plan {
   hc: string[];
   files: { path: string; content: string }[];
+  links?: { path: string; target: string }[];
   // Folders to create before the session starts
   dirs: string[];
   record: Record;
@@ -205,14 +208,14 @@ export function plan(req: StartRequest, ctx: StartContext): Plan {
     name, role, project, parent, cwd, model, sid, resume: Boolean(record), cli: ctx.cli, advisor, brief: req.brief,
     prompt: renderRole(ctx.prompts[role], { name, role, project, parent, cli: ctx.cli }),
     events: eventsOf(role), server: serverOf(name, ctx, { role, project, parent }), stateDir: ctx.stateDir,
-    pluginDirs: ctx.pluginDirs ?? [], isWatching: ctx.isWatching,
+    pluginDirs: ctx.pluginDirs ?? [], isWatching: ctx.isWatching, shared: Boolean(record && ctx.isShared?.(sid)),
   });
   const hc = [
     "run", "--bg", "--json", "--no-parent", "--no-notify", "--keep", "--name", name, "--cwd", cwd,
     ...Object.entries(labels).flatMap(([k, v]) => ["--label", `${k}=${v}`]),
     "--", "env", ...Object.entries({ ...env, ...launch.env }).map(([k, v]) => `${k}=${v}`), ...launch.argv,
   ];
-  return { hc, files: launch.files, dirs: own ? [cwd] : [], record: { name, role, project, cwd, sid, harness: harness.id, space, tab }, renames, advisor, notes };
+  return { hc, files: launch.files, ...(launch.links?.length ? { links: launch.links } : {}), dirs: own ? [cwd] : [], record: { name, role, project, cwd, sid, harness: harness.id, space, tab }, renames, advisor, notes };
 }
 
 // A record as the CLI writes it: the plan's record and when it started

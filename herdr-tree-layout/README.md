@@ -125,6 +125,11 @@ first prompt and hands each ended turn to `herdr-tree stop-guard`; its TUI half 
   event (in `execute`, `tools.automation.create`) and each event is steered into it as an "External
   MCP event" prompt, within tens of milliseconds.
 - There is no advisor; a worker on OpenCode starts without one and says so.
+- Each OpenCode session has its own data and state dirs (`<state>/opencode/<name>/{data,state}`, as
+  `XDG_DATA_HOME` and `XDG_STATE_HOME`; your home and config stay yours). OpenCode runs every
+  automation of a data dir in one process, so sessions sharing a dir would wake in each other's. A new
+  dir imports your `auth.json` once, through a symlink (never a copy); a login or token refresh made
+  later stays in that session's dir. A session started before this change resumes in your shared store.
 - No PreToolUse hook: the tree rule is enforced by `send_message` itself, and OpenCode has no
   built-in SendMessage to deny.
 
