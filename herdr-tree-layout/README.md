@@ -118,7 +118,7 @@ OpenCode (2.5.1 or newer, signed in to a provider) is started as `opencode --sta
 <id>` with a config file of its own per session (`<state>/opencode/<name>/opencode.jsonc`): the role
 prompt as an agent, the session's herdr-tree MCP server with Code Mode off, and the plugin in
 `opencode-plugin/herdr-tree`. The plugin switches the session to that agent and model, submits the
-first prompt and hands each ended turn to `herdr-tree stop-guard`. `bypassPermissions` becomes
+first prompt and hands each ended turn to `herdr-tree stop-guard`; its TUI half (`tui.ts`) points the view at the session, which the TUI would otherwise leave on its home screen. `bypassPermissions` becomes
 `--auto`. Instruction files are read as OpenCode reads them. Differences from Claude Code:
 
 - Events arrive through OpenCode's own MCP Events: the session is told to create one automation per
